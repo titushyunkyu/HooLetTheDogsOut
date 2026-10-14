@@ -14,3 +14,13 @@ To run live dashboard
 
 To run live dashboard on PI
 python3 radar_live_dashboard.py --cli /dev/ttyUSB0 --data /dev/ttyUSB1 --cfg ./config04_AOP_8m.cfg --out ./sessions/pi_live_3
+
+
+./.venv/bin/python pi_radar_imu_live.py \
+  --cli /dev/ttyUSB0 \
+  --data /dev/ttyUSB1 \
+  --cfg configs/04_AOP_range40_tx3dB_cfar4p5.cfg \
+  --out sessions/radar_imu_test01 \
+  --duration 60 \
+  --imu \
+  --imu-hz 25
