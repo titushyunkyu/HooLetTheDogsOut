@@ -19,7 +19,7 @@ python3 radar_live_dashboard.py --cli /dev/ttyUSB0 --data /dev/ttyUSB1 --cfg ./c
 ./.venv/bin/python pi_radar_imu_live.py \
   --cli /dev/ttyUSB0 \
   --data /dev/ttyUSB1 \
-  --cfg ./config04_AOP_8m.cfg \  
+  --cfg ./config04_AOP_8m.cfg \
   --out sessions/radar_imu_test01 \
   --duration 60 \
   --imu \
