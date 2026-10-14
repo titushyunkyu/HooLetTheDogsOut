@@ -1,0 +1,13 @@
+folder,scene,config,rep,frames,missing_frame_numbers,total_points,band_points,moving_band_points,frames_any_band,frames_min_band,frames_any_moving,frames_min_moving,max_range_m,points_per_frame,band_frames_pct,min_band_frames_pct,moving_band_frames_pct,min_moving_band_frames_pct
+AB_empty_rep1_cfg01_20261014_020202_351,empty,01,1,547,0,22,0,0,0,0,0,0,0.346,0.04,0.0,0.0,0.0,0.0
+AB_empty_rep1_cfg04_20261014_020237_729,empty,04,1,545,0,127,0,0,0,0,0,0,0.346,0.233,0.0,0.0,0.0,0.0
+AB_empty_rep2_cfg01_20261014_020430_085,empty,01,2,547,0,21,0,0,0,0,0,0,0.346,0.038,0.0,0.0,0.0,0.0
+AB_empty_rep2_cfg04_20261014_020331_246,empty,04,2,547,0,145,0,0,0,0,0,0,9.686,0.265,0.0,0.0,0.0,0.0
+AB_moving_radar_empty_rep1_cfg01_20261014_021257_452,moving_radar_empty,01,1,357,189,49996,4336,3695,245,209,227,194,10.205,140.045,68.6,58.5,63.6,54.3
+AB_moving_radar_empty_rep1_cfg04_20261014_021338_570,moving_radar_empty,04,1,376,167,50246,1784,1606,153,108,147,103,10.291,133.633,40.7,28.7,39.1,27.4
+AB_moving_radar_empty_rep2_cfg01_20261014_021516_037,moving_radar_empty,01,2,324,222,43741,1661,1420,170,117,157,109,10.291,135.003,52.5,36.1,48.5,33.6
+AB_moving_radar_empty_rep2_cfg04_20261014_021429_536,moving_radar_empty,04,2,398,144,52609,1862,1779,198,138,191,131,10.205,132.183,49.7,34.7,48.0,32.9
+AB_people_7to8m_rep1_cfg01_20261014_020515_059,people_7to8m,01,1,547,0,5495,3230,2962,363,324,351,297,10.291,10.046,66.4,59.2,64.2,54.3
+AB_people_7to8m_rep1_cfg04_20261014_020656_712,people_7to8m,04,1,546,0,10767,5986,5199,451,416,418,370,10.205,19.72,82.6,76.2,76.6,67.8
+AB_people_7to8m_rep2_cfg01_20261014_020845_145,people_7to8m,01,2,547,0,5124,2916,2687,487,399,456,369,10.205,9.367,89.0,72.9,83.4,67.5
+AB_people_7to8m_rep2_cfg04_20261014_020759_667,people_7to8m,04,2,547,0,10788,6188,5697,515,489,503,467,10.291,19.722,94.1,89.4,92.0,85.4

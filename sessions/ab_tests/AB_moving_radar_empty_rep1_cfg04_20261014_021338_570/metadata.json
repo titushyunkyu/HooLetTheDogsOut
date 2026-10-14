@@ -1,0 +1,11 @@
+{
+  "session_label": "moving_radar_empty_cfg04_rep1",
+  "start_utc": "2026-10-14T06:13:54.957577+00:00",
+  "cli_port": "COM4",
+  "data_port": "COM5",
+  "cli_baud": 115200,
+  "data_baud": 921600,
+  "timestamp_note": "Host UART packet receipt times; not precise radar acquisition times",
+  "snr_note": "Radar output scale; do not assume dB without confirmation",
+  "parser_version": "2 (32-byte alignment padding; all framed packets preserved)"
+}

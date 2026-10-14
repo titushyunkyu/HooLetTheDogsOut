@@ -1,0 +1,7 @@
+scene,config,trials,frames,missing_frame_numbers,total_points,all_points_per_frame,candidate_band_points_per_frame,moving_band_points_per_frame,frames_any_band_pct,frames_min_band_pct,frames_any_moving_pct,frames_min_moving_pct
+empty,01,2,1094,0,43,0.04,0.0,0.0,0.0,0.0,0.0,0.0
+empty,04,2,1092,0,272,0.25,0.0,0.0,0.0,0.0,0.0,0.0
+people_7to8m,01,2,1094,0,10619,9.71,5.62,5.16,77.7,66.1,73.8,60.9
+people_7to8m,04,2,1093,0,21555,19.72,11.14,9.97,88.4,82.8,84.3,76.6
+moving_radar_empty,01,2,681,411,93737,137.65,8.81,7.51,60.9,47.9,56.4,44.5
+moving_radar_empty,04,2,774,311,102855,132.89,4.71,4.37,45.3,31.8,43.7,30.2
