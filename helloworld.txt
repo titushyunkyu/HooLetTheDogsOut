@@ -10,4 +10,4 @@ To plot csv
 .\.venv\Scripts\python.exe .\plot_radar_points.py .\sessions\test_05\points.csv --last-frames 30
 
 To run live dashboard
- .\radar_live_dashboard.py --cli COM4 --data COM5 --cfg .\sessions\test_04\config_used.cfg --out .\sessions\live_01
+ .\radar_live_dashboard.py --cli COM4 --data COM5 --cfg .\config04_AOP_8m.cfg --out .\sessions\live_01
