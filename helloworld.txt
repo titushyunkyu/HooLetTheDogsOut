@@ -1,3 +1,6 @@
+To record for 30 seconds
+.\.venv\Scripts\python.exe .\dog_radar_point_logger_v2.py --cli COM4 --data COM5 --cfg "C:\ti\radar_toolbox_4_00_00_05\source\ti\examples\Industrial_and_Personal_Electronics\People_Tracking\3D_People_Tracking\chirp_configs\AOP_6m_default.cfg" --out sessions\test_05 --label test --duration 30
+
 To plot csv
 .\.venv\Scripts\python.exe .\plot_radar_points.py .\sessions\test_05\points.csv --last-frames 30
 
