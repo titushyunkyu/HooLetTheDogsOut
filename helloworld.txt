@@ -11,3 +11,6 @@ To plot csv
 
 To run live dashboard
  .\radar_live_dashboard.py --cli COM4 --data COM5 --cfg .\config04_AOP_8m.cfg --out .\sessions\live_01
+
+To run live dashboard on PI
+python3 radar_live_dashboard.py --cli /dev/ttyUSB0 --data /dev/ttyUSB1 --cfg ./config04_AOP_8m.cfg --out ./sessions/pi_live_3
