@@ -1,0 +1,1 @@
+.\.venv\Scripts\python.exe .\radar_live_dashboard.py --cli COM4 --data COM5 --cfg .\sessions\test_04\config_used.cfg --out .\sessions\live_01
