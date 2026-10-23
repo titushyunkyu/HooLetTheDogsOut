@@ -1,3 +1,22 @@
+To run test cases:
+
+first run: 
+
+./.venv/bin/python study_campaign.py init \
+  --root campaign_data \
+  --repeats 3 \
+  --duration 30
+  --include-controls
+
+then run:
+./.venv/bin/python study_campaign.py run \
+  --root campaign_data \
+  --app pi_radar_imu_pov.py \
+  --cli /dev/ttyUSB0 \
+  --data /dev/ttyUSB1 \
+  --cfg config04_AOP_8m.cfg \
+  --imu-hz 10
+
 To set up virtual environment run:
 git pull
 py -3 -m venv .venv
@@ -24,3 +43,10 @@ python3 radar_live_dashboard.py --cli /dev/ttyUSB0 --data /dev/ttyUSB1 --cfg ./c
   --duration 60 \
   --imu \
   --imu-hz 25
+
+current configuration:
+    - frequency slope: 40MHz/us
+    - Transmit power backoff: 3dB
+    - Dynamic range CFAR threshold: 4.5
+    - Frame period: 55ms
+    - Approximate range: 10 m
