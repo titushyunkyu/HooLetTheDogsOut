@@ -17,6 +17,14 @@ then run:
   --cfg config04_AOP_8m.cfg \
   --imu-hz 10
 
+fix script:
+
+cd ~/HooLetTheDogsOut
+
+cp study_campaign.py study_campaign_backup.py
+
+unzip -o hooletthedogsout_campaign_fixed.zip
+
 To set up virtual environment run:
 git pull
 py -3 -m venv .venv
