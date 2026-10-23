@@ -5,7 +5,7 @@ first run:
 ./.venv/bin/python study_campaign.py init \
   --root campaign_data \
   --repeats 3 \
-  --duration 30
+  --duration 30 \
   --include-controls
 
 then run:
