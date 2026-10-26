@@ -1,0 +1,34 @@
+{
+  "status": "failed",
+  "started_utc": "2026-10-26T01:31:45+00:00",
+  "finished_utc": "2026-10-26T01:32:11+00:00",
+  "exit_code": 1,
+  "elapsed_wall_seconds_including_startup": 25.78,
+  "quality": {
+    "passed": false,
+    "checks": {
+      "app_exited_successfully": false,
+      "radar_frames_csv": true,
+      "radar_points_csv": true,
+      "imu_csv": true,
+      "raw_radar_packets": true,
+      "minimum_radar_frames": true,
+      "minimum_imu_samples": true,
+      "no_imu_worker_failure": true,
+      "no_radar_worker_failure": true,
+      "user_completed_capture": false
+    },
+    "counts": {
+      "frames": 300,
+      "points": 55,
+      "imu_samples": 191
+    },
+    "estimated_frame_coverage": 0.55,
+    "estimated_imu_sample_fraction": 0.637,
+    "qa_warnings": [
+      "Low frame coverage; examine packet loss",
+      "Low IMU sample coverage; examine I2C/feature errors"
+    ],
+    "note": "Threshold checks only; they do not establish detection accuracy or clock sync."
+  }
+}

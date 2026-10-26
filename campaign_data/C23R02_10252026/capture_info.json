@@ -1,0 +1,30 @@
+{
+  "test_id": "C23R02",
+  "folder": "C23R02_10252026",
+  "trial": {
+    "case": 23,
+    "environment": "room",
+    "radar_motion": "moving_radar",
+    "obstacle_condition": "no_obstacles",
+    "scenario": "two_forward_back_8m_pm45deg",
+    "title": "2 people moving forward and back (8m, ±45°)",
+    "procedure": "Each person walks toward/away along the +45° / -45° direction near 8 m",
+    "run": 2,
+    "id": "C23R02",
+    "duration_seconds": 30
+  },
+  "duration_seconds_used": 15,
+  "started_utc": "2026-10-26T03:31:03+00:00",
+  "operator_notes": "",
+  "computer": "Jimmy",
+  "python_executable": "/home/pi/HooLetTheDogsOut/.venv/bin/python",
+  "git_revision": "6abdbd4",
+  "acquisition_app": "/home/pi/HooLetTheDogsOut/pi_radar_imu_live.py",
+  "acquisition_app_sha256": "1353530aaae46ee324d4ce172ce3fe05e56fceaa44dca8e5775e4a727aa06ceb",
+  "cli_port": "/dev/ttyUSB0",
+  "data_port": "/dev/ttyUSB1",
+  "config_file": "config04_AOP_8m.cfg",
+  "config_sha256": "dd73d28bcf3fc62bf0607037090d6e792465d49c129ae0ad2ffc5130a642bcd8",
+  "imu_hz_requested": 10.0,
+  "timestamp_note": "Radar and IMU receipt timestamps use the host clock; not hardware synchronized"
+}

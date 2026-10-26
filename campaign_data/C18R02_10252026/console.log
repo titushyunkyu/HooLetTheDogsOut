@@ -1,0 +1,12 @@
+SESSION: /home/pi/HooLetTheDogsOut/campaign_data/C18R02_10252026
+DASHBOARD: http://127.0.0.1:5000 or http://<PI-IP>:5000
+Stop with Ctrl+C, or wait for capture duration.
+Radar configured (32 commands).
+Radar streaming on /dev/ttyUSB1
+Radar frames=100, points=13132, bad=0, gaps=0
+Bad packet: ValueError('TLV payload exceeds packet length')
+Radar frames=200, points=25790, bad=1, gaps=19
+RADAR DONE: frames=255, points=32956, bad=1, gaps=19
+IMU saved 228 samples to /home/pi/HooLetTheDogsOut/campaign_data/C18R02_10252026/imu.csv
+Session directory: /home/pi/HooLetTheDogsOut/campaign_data/C18R02_10252026
+Open points.csv, frames.csv, imu.csv (if enabled), frames.bin.

@@ -1,0 +1,7 @@
+SESSION: /home/pi/HooLetTheDogsOut/campaign_data/C01R02_10252026
+DASHBOARD: http://127.0.0.1:5000 or http://<PI-IP>:5000
+Stop with Ctrl+C, or wait for capture duration.
+RADAR WORKER FAILED: TimeoutError("No 'Done' from radar after: sensorStart\nReply: sensorStart\n")
+IMU saved 157 samples to /home/pi/HooLetTheDogsOut/campaign_data/C01R02_10252026/imu.csv
+Session directory: /home/pi/HooLetTheDogsOut/campaign_data/C01R02_10252026
+Open points.csv, frames.csv, imu.csv (if enabled), frames.bin.
