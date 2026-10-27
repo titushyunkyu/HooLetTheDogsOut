@@ -17,6 +17,14 @@ then run:
   --cfg config04_AOP_8m.cfg \
   --imu-hz 10
 
+To run test_compensate:
+
+first run:
+.\.venv\Scripts\python.exe .\test_compensate\compensate.py .\test_compensate\points.csv .\test_compensate\imu.csv
+
+then run for plotting:
+.\.venv\Scripts\python.exe .\test_compensate\plot_compensation.py .\test_compensate\points.csv .\test_compensate\imu.csv .\test_compensate\points_compensated.csv --animate --hide-slow --speed 2
+
 fix script:
 
 cd ~/HooLetTheDogsOut
