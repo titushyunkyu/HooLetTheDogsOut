@@ -11,7 +11,7 @@ first run:
 then run:
 ./.venv/bin/python study_campaign.py run \
   --root campaign_data \
-  --app pi_radar_imu_pov.py \
+  --app pi_radar_imu_live.py \
   --cli /dev/ttyUSB0 \
   --data /dev/ttyUSB1 \
   --cfg config04_AOP_8m.cfg \
