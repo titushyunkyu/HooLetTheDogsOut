@@ -19,11 +19,12 @@ then run:
 
 To run test_compensate:
 
-first run:
-.\.venv\Scripts\python.exe .\test_compensate\compensate.py .\test_compensate\points.csv .\test_compensate\imu.csv
+compensating:
+.\.venv\Scripts\python.exe .\test_compensate\compensate.py C18R01
 
-then run for plotting:
-.\.venv\Scripts\python.exe .\test_compensate\plot_compensation.py .\test_compensate\points.csv .\test_compensate\imu.csv .\test_compensate\points_compensated.csv --animate --hide-slow --speed 2
+plotting:
+.\.venv\Scripts\python.exe .\test_compensate\plot_movers.py C18R01 --animate
+.\.venv\Scripts\python.exe .\test_compensate\plot_compensation.py C18R01 --animate
 
 fix script:
 

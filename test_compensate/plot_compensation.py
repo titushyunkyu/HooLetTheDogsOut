@@ -4,6 +4,11 @@ either as one static picture, or as an animation that steps through the
 recording one radar frame at a time.
 
 Usage (Windows, from the repo root):
+  Shortest: give the session and the files are found for you (see sessions.py):
+    .\.venv\Scripts\python.exe .\test_compensate\plot_compensation.py C18R01 --animate
+    (raw data from campaign_data\C18R01_<date>\, compensate.py's output and this
+     script's PNG in test_compensate\results\C18R01_<date>\)
+  Or give the three files explicitly:
   Static picture (saves compensation_plot.png and opens a window):
     .\.venv\Scripts\python.exe .\test_compensate\plot_compensation.py .\test_compensate\points.csv .\test_compensate\imu.csv .\test_compensate\points_compensated.csv --last-frames 30
 
@@ -19,8 +24,9 @@ Run compensate.py first to make points_compensated.csv:
 
 Options (both modes)
   --snr-min X       drop radar points with SNR below X in every radar panel (try 10-12)
-  --moving-only     top-down panels show only points with |doppler_comp| >= 0.15 m/s
-                    (same points in both panels)
+  --moving-only     top-down panels show only clear movers: is_mover from compensate.py
+                    (|doppler_comp| > MOVER_MIN_SPEED, 0.5 m/s by default), which leaves out
+                    the wall clutter (same points in both panels)
   --hide-slow [X]   hide the near-zero-Doppler ("gray") points in the top-down panels:
                     each panel hides points with |doppler| < X in ITS OWN colouring
                     (raw doppler on the left, compensated on the right).
@@ -32,7 +38,7 @@ Options (both modes)
 
 Static-only option
   --last-frames N   frames shown together in the top-down panels (default 30)
-  --out PATH        output PNG (default: compensation_plot.png next to points.csv)
+  --out PATH        output PNG (default: compensation_plot.png next to points_compensated.csv)
 
 Animation-only options
   --animate         step through the recording one radar frame at a time
@@ -57,7 +63,8 @@ Layout
     5. Compensated doppler over time              - static scene should collapse onto 0
   Top-down panels:
     6. Raw points (radar frame)                   - colored by raw doppler
-    7. Compensated points (world frame)           - colored by compensated doppler
+    7. Compensated points (ground-fixed frame)    - colored by compensated doppler; the
+                                                    triangle is where the radar is (it moves)
 """
 import argparse
 from pathlib import Path
@@ -251,11 +258,26 @@ def topdown_limits(ax_raw, ax_cmp, raw_x, raw_y, cmp_x, cmp_y):
         ax.set_aspect("equal", adjustable="box")
 
 
+def mover_mask(df):
+    """Clear movers. is_mover (newer compensate.py) leaves out wall clutter that is
+    merely 'not static'; older outputs fall back to not is_static_world."""
+    if "is_mover" in df.columns:
+        return df.is_mover.astype(bool)
+    return ~df.is_static_world.astype(bool)
+
+
+def radar_positions(ego):
+    """frame -> (px_w, py_w): where the radar was (newer compensate.py); else all at 0, 0."""
+    if ego is None or not {"px_w", "py_w"} <= set(ego.columns):
+        return {}
+    return dict(zip(ego.frame.values, ego[["px_w", "py_w"]].values))
+
+
 def visible_points(df, args):
     """Apply --moving-only and --hide-slow. Returns (rows for raw panel, rows for world panel)."""
     df = df[df.doppler_comp.notna()]
     if args.moving_only:
-        df = df[~df.is_static_world.astype(bool)]
+        df = df[mover_mask(df)]
     raw, cmp_ = df, df
     if args.hide_slow is not None:
         # each panel drops the points it would draw gray, judged by the Doppler
@@ -275,7 +297,7 @@ def static_plot(args, D, plt):
     win = frame_ids[-args.last_frames:]
     in_win = comp[comp.frame_num.isin(win)]
     n_window = int(in_win.doppler_comp.notna().sum()) if not args.moving_only else \
-        int((in_win.doppler_comp.notna() & ~in_win.is_static_world.astype(bool)).sum())
+        int((in_win.doppler_comp.notna() & mover_mask(in_win)).sum())
     raw_w, comp_w = visible_points(in_win, args)
     # movers drawn on top
     raw_w = raw_w.reindex(raw_w.doppler_m_s.abs().sort_values().index)
@@ -315,7 +337,13 @@ def static_plot(args, D, plt):
     ax_cmp.scatter(comp_w.x_w, comp_w.y_w, c=comp_w.doppler_comp, cmap=DIVERGING, norm=dnorm,
                    s=size, **edge)
     ax_raw.scatter([0], [0], marker="^", s=60, color=INK)
-    ax_cmp.scatter([0], [0], marker="^", s=60, color=INK)
+    pos = radar_positions(D["ego"])
+    if pos:                                        # radar path over the window, ending at a triangle
+        P = np.array([pos[f] for f in win if f in pos])
+        ax_cmp.plot(P[:, 0], P[:, 1], color=INK_2, linewidth=1.2, zorder=4)
+        ax_cmp.scatter([P[-1, 0]], [P[-1, 1]], marker="^", s=60, color=INK, zorder=5)
+    else:
+        ax_cmp.scatter([0], [0], marker="^", s=60, color=INK)
     which = "moving points" if args.moving_only else "points"
     if args.hide_slow is not None:
         # say how many points are left after hiding the slow ones
@@ -330,7 +358,7 @@ def static_plot(args, D, plt):
 
     fig.suptitle(f"Radar + IMU compensation - {args.points_csv.resolve().parent.name}",
                  x=0.125, ha="left", fontsize=13, color=INK, fontweight="bold", y=0.975)
-    out = args.out or args.points_csv.with_name("compensation_plot.png")
+    out = args.out or args.compensated_csv.with_name("compensation_plot.png")
     fig.savefig(out, dpi=130, bbox_inches="tight", facecolor=SURFACE)
     print(f"wrote {out}")
     if not args.no_show:
@@ -470,11 +498,15 @@ def animate(args, D, plt):
     sc_raw = ax_raw.scatter([], [], c=[], **cur_kw)
     sc_cmp = ax_cmp.scatter([], [], c=[], **cur_kw)
     ax_raw.scatter([0], [0], marker="^", s=60, color=INK)
-    ax_cmp.scatter([0], [0], marker="^", s=60, color=INK)
+    # world panel: the radar moves (compensate.py integrates its velocity into px_w, py_w)
+    pos = radar_positions(ego)
+    pos_arr = np.array([pos.get(f, (0.0, 0.0)) for f in frame_ids])
+    path_w, = ax_cmp.plot([], [], color=INK_2, linewidth=1.2, zorder=4)
+    radar_w = ax_cmp.scatter([pos_arr[0, 0]], [pos_arr[0, 1]], marker="^", s=60, color=INK, zorder=5)
     which = "moving points" if args.moving_only else "points"
     hide = f", |d| ≥ {args.hide_slow:g} m/s" if args.hide_slow is not None else ""
     style(ax_raw, f"Raw {which}, radar frame{hide}", "y (m, boresight)", "x (m)", size=9.5)
-    style(ax_cmp, f"Compensated {which}, world frame{hide}", "y_w (m)", "x_w (m)", size=9.5)
+    style(ax_cmp, f"Compensated {which}, ground-fixed (▲ = radar){hide}", "y_w (m)", "x_w (m)", size=9.5)
     style_colorbar(fig.colorbar(sc_raw, cax=cax_dop), "doppler (m/s): blue = approaching, red = receding")
     # status text lives inside the raw panel (needed for fast redrawing)
     status = ax_raw.text(0.02, 0.98, "", transform=ax_raw.transAxes, ha="left", va="top",
@@ -487,7 +519,7 @@ def animate(args, D, plt):
         fig.text(0.95, 0.955, "space = pause/resume   ← / → = step (paused)   home = restart",
                  ha="right", fontsize=8.5, color=INK_2)
 
-    animated = cursors + [tr_raw, tr_cmp, sc_raw, sc_cmp, status]
+    animated = cursors + [tr_raw, tr_cmp, sc_raw, sc_cmp, path_w, radar_w, status]
 
     def stack(by, i):
         """Points of frame i (current) and of the previous --trail frames."""
@@ -508,9 +540,11 @@ def animate(args, D, plt):
         cur_c, old_c = stack(cmp_by, i)
         set_points(sc_raw, cur_r); set_points(tr_raw, old_r)
         set_points(sc_cmp, cur_c); set_points(tr_cmp, old_c)
+        path_w.set_data(pos_arr[:i + 1, 0], pos_arr[:i + 1, 1])
+        radar_w.set_offsets(pos_arr[i:i + 1])
         src, spd = ego_by.get(frame_ids[i], ("?", np.nan))
         status.set_text(f"frame {frame_ids[i]:>5}   t = {t:7.2f} s   ({i + 1}/{n})\n"
-                        f"ego v: {spd:4.2f} m/s   source: {src}\n"
+                        f"ego v: {spd:4.2f} m/s   source: {src}   radar y_w: {pos_arr[i, 1]:+.2f} m\n"
                         f"points: {len(cur_r)} raw / {len(cur_c)} compensated")
         return animated
 
@@ -557,22 +591,22 @@ def animate(args, D, plt):
 # =============================================================================
 def main():
     ap = argparse.ArgumentParser(description="Plot radar points, IMU and compensated points")
-    ap.add_argument("points_csv", type=Path, help="session radar points.csv")
-    ap.add_argument("imu_csv", type=Path, help="session imu.csv")
-    ap.add_argument("compensated_csv", type=Path, help="points_compensated.csv from compensate.py")
+    ap.add_argument("inputs", nargs="+",
+                    help="a session (C18R01, a folder name, or a folder path) - "
+                         "or points.csv imu.csv points_compensated.csv")
     ap.add_argument("--last-frames", type=int, default=30,
                     help="static plot: frames shown in the top-down panels (default 30)")
     ap.add_argument("--snr-min", type=float, default=0.0,
                     help="drop radar points below this SNR (TI units) in all radar panels (default 0 = keep all)")
     ap.add_argument("--moving-only", action="store_true",
-                    help="top-down panels: show only points with |doppler_comp| >= 0.15 m/s")
+                    help="top-down panels: show only clear movers (is_mover), walls removed")
     ap.add_argument("--hide-slow", type=float, nargs="?", const=0.15, default=None, metavar="X",
                     help="top-down panels: hide points with |doppler| < X m/s "
                          "(default X = 0.15 when the flag is given without a number)")
     ap.add_argument("--ego", type=Path, default=None,
                     help="ego_velocity.csv (default: next to compensated_csv)")
     ap.add_argument("--out", type=Path, default=None,
-                    help="static plot: output PNG (default: compensation_plot.png next to points_csv)")
+                    help="static plot: output PNG (default: compensation_plot.png next to points_compensated.csv)")
     ap.add_argument("--no-show", action="store_true", help="don't open a window")
     # animation
     ap.add_argument("--animate", action="store_true",
@@ -586,6 +620,20 @@ def main():
     ap.add_argument("--save", type=Path, default=None,
                     help="animation: write to .mp4 (needs ffmpeg) or .gif")
     args = ap.parse_args()
+    if len(args.inputs) == 1:
+        # a session: raw files from its campaign_data folder, compensate.py's outputs
+        # (and this script's PNG) in test_compensate\results\<session> - see sessions.py
+        from sessions import session_files, results_dir
+        folder, args.points_csv, args.imu_csv = session_files(args.inputs[0])
+        out = results_dir(folder)
+        args.compensated_csv = out / "points_compensated.csv"
+        if not args.compensated_csv.exists():
+            ap.error(f"{args.compensated_csv} not found - run compensate.py {args.inputs[0]} first")
+        args.out = args.out or out / "compensation_plot.png"
+    elif len(args.inputs) == 3:
+        args.points_csv, args.imu_csv, args.compensated_csv = map(Path, args.inputs)
+    else:
+        ap.error("give one session, or points.csv imu.csv points_compensated.csv")
     for p in (args.points_csv, args.imu_csv, args.compensated_csv):
         if not p.exists():
             ap.error(f"file not found: {p}")
