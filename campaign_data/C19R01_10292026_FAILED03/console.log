@@ -1,0 +1,7 @@
+SESSION: /home/pi/HooLetTheDogsOut/campaign_data/C19R01_10292026
+DASHBOARD: http://127.0.0.1:5000 or http://<PI-IP>:5000
+Stop with Ctrl+C, or wait for capture duration.
+RADAR WORKER FAILED: TimeoutError("No 'Done' from radar after: staticRangeAngleCfg -1 0 8 8\nReply: ***********************************\n\rIWR68xx Indoor people counting demo***********************************\n\rmmwDemo:/>")
+IMU saved 100 samples to /home/pi/HooLetTheDogsOut/campaign_data/C19R01_10292026/imu.csv
+Session directory: /home/pi/HooLetTheDogsOut/campaign_data/C19R01_10292026
+Open points.csv, frames.csv, imu.csv (if enabled), frames.bin.

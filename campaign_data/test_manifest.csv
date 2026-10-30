@@ -53,9 +53,9 @@ C17R03,17,3,room,moving_radar,no_obstacles,Stationary person,30,complete,C17R03_
 C18R01,18,1,room,moving_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,complete,C18R01_10252026,0
 C18R02,18,2,room,moving_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,complete,C18R02_10252026,0
 C18R03,18,3,room,moving_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,complete,C18R03_10252026,0
-C19R01,19,1,room,moving_radar,no_obstacles,"Person moving side to side, 2m",30,pending,,0
-C19R02,19,2,room,moving_radar,no_obstacles,"Person moving side to side, 2m",30,pending,,0
-C19R03,19,3,room,moving_radar,no_obstacles,"Person moving side to side, 2m",30,pending,,0
+C19R01,19,1,room,moving_radar,no_obstacles,"Person moving side to side, 2m",30,complete,C19R01_10292026,6
+C19R02,19,2,room,moving_radar,no_obstacles,"Person moving side to side, 2m",30,complete,C19R02_10292026,0
+C19R03,19,3,room,moving_radar,no_obstacles,"Person moving side to side, 2m",30,complete,C19R03_10292026,2
 C20R01,20,1,room,moving_radar,no_obstacles,"Person moving side to side, 4m",30,complete,C20R01_10252026,0
 C20R02,20,2,room,moving_radar,no_obstacles,"Person moving side to side, 4m",30,complete,C20R02_10252026,0
 C20R03,20,3,room,moving_radar,no_obstacles,"Person moving side to side, 4m",30,complete,C20R03_10252026,0
@@ -77,8 +77,8 @@ C25R03,25,3,room,moving_radar,obstacles,Stationary person,30,complete,C25R03_102
 C26R01,26,1,room,moving_radar,obstacles,"Person moving forward and back (8m, 0°)",30,complete,C26R01_10252026,0
 C26R02,26,2,room,moving_radar,obstacles,"Person moving forward and back (8m, 0°)",30,complete,C26R02_10252026,0
 C26R03,26,3,room,moving_radar,obstacles,"Person moving forward and back (8m, 0°)",30,complete,C26R03_10252026,0
-C27R01,27,1,room,moving_radar,obstacles,"Person moving side to side, 2m",30,pending,,0
-C27R02,27,2,room,moving_radar,obstacles,"Person moving side to side, 2m",30,pending,,0
+C27R01,27,1,room,moving_radar,obstacles,"Person moving side to side, 2m",30,complete,C27R01_10292026,0
+C27R02,27,2,room,moving_radar,obstacles,"Person moving side to side, 2m",30,complete,C27R02_10292026,0
 C27R03,27,3,room,moving_radar,obstacles,"Person moving side to side, 2m",30,pending,,0
 C28R01,28,1,room,moving_radar,obstacles,"Person moving side to side, 4m",30,complete,C28R01_10252026,0
 C28R02,28,2,room,moving_radar,obstacles,"Person moving side to side, 4m",30,complete,C28R02_10252026,0
@@ -95,45 +95,45 @@ C31R03,31,3,room,moving_radar,obstacles,"2 people moving forward and back (8m, �
 C32R01,32,1,room,moving_radar,obstacles,"2 people moving side to side (4m, 8m)",30,complete,C32R01_10262026,0
 C32R02,32,2,room,moving_radar,obstacles,"2 people moving side to side (4m, 8m)",30,complete,C32R02_10262026,0
 C32R03,32,3,room,moving_radar,obstacles,"2 people moving side to side (4m, 8m)",30,complete,C32R03_10262026,0
-C33R01,33,1,field,still_radar,no_obstacles,Stationary person,30,pending,,0
-C33R02,33,2,field,still_radar,no_obstacles,Stationary person,30,pending,,0
-C33R03,33,3,field,still_radar,no_obstacles,Stationary person,30,pending,,0
-C34R01,34,1,field,still_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,pending,,0
-C34R02,34,2,field,still_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,pending,,0
-C34R03,34,3,field,still_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,pending,,0
+C33R01,33,1,field,still_radar,no_obstacles,Stationary person,30,complete,C33R01_10292026,4
+C33R02,33,2,field,still_radar,no_obstacles,Stationary person,30,complete,C33R02_10292026,0
+C33R03,33,3,field,still_radar,no_obstacles,Stationary person,30,complete,C33R03_10292026,0
+C34R01,34,1,field,still_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,complete,C34R01_10292026,0
+C34R02,34,2,field,still_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,complete,C34R02_10292026,0
+C34R03,34,3,field,still_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,complete,C34R03_10292026,0
 C35R01,35,1,field,still_radar,no_obstacles,"Person moving side to side, 2m",30,pending,,0
 C35R02,35,2,field,still_radar,no_obstacles,"Person moving side to side, 2m",30,pending,,0
 C35R03,35,3,field,still_radar,no_obstacles,"Person moving side to side, 2m",30,pending,,0
-C36R01,36,1,field,still_radar,no_obstacles,"Person moving side to side, 4m",30,pending,,0
-C36R02,36,2,field,still_radar,no_obstacles,"Person moving side to side, 4m",30,pending,,0
-C36R03,36,3,field,still_radar,no_obstacles,"Person moving side to side, 4m",30,pending,,0
-C37R01,37,1,field,still_radar,no_obstacles,"Person moving side to side, 8m",30,pending,,0
-C37R02,37,2,field,still_radar,no_obstacles,"Person moving side to side, 8m",30,pending,,0
-C37R03,37,3,field,still_radar,no_obstacles,"Person moving side to side, 8m",30,pending,,0
+C36R01,36,1,field,still_radar,no_obstacles,"Person moving side to side, 4m",30,complete,C36R01_10292026,0
+C36R02,36,2,field,still_radar,no_obstacles,"Person moving side to side, 4m",30,complete,C36R02_10292026,0
+C36R03,36,3,field,still_radar,no_obstacles,"Person moving side to side, 4m",30,complete,C36R03_10292026,0
+C37R01,37,1,field,still_radar,no_obstacles,"Person moving side to side, 8m",30,complete,C37R01_10292026,0
+C37R02,37,2,field,still_radar,no_obstacles,"Person moving side to side, 8m",30,complete,C37R02_10292026,0
+C37R03,37,3,field,still_radar,no_obstacles,"Person moving side to side, 8m",30,complete,C37R03_10292026,0
 C38R01,38,1,field,still_radar,no_obstacles,2 stationary people,30,pending,,0
 C38R02,38,2,field,still_radar,no_obstacles,2 stationary people,30,pending,,0
 C38R03,38,3,field,still_radar,no_obstacles,2 stationary people,30,pending,,0
-C39R01,39,1,field,still_radar,no_obstacles,"2 people moving forward and back (8m, ±45°)",30,pending,,0
-C39R02,39,2,field,still_radar,no_obstacles,"2 people moving forward and back (8m, ±45°)",30,pending,,0
-C39R03,39,3,field,still_radar,no_obstacles,"2 people moving forward and back (8m, ±45°)",30,pending,,0
-C40R01,40,1,field,still_radar,no_obstacles,"2 people moving side to side (4m, 8m)",30,pending,,0
-C40R02,40,2,field,still_radar,no_obstacles,"2 people moving side to side (4m, 8m)",30,pending,,0
-C40R03,40,3,field,still_radar,no_obstacles,"2 people moving side to side (4m, 8m)",30,pending,,0
-C41R01,41,1,field,moving_radar,no_obstacles,Stationary person,30,pending,,0
-C41R02,41,2,field,moving_radar,no_obstacles,Stationary person,30,pending,,0
-C41R03,41,3,field,moving_radar,no_obstacles,Stationary person,30,pending,,0
-C42R01,42,1,field,moving_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,pending,,0
-C42R02,42,2,field,moving_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,pending,,0
-C42R03,42,3,field,moving_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,pending,,0
+C39R01,39,1,field,still_radar,no_obstacles,"2 people moving forward and back (8m, ±45°)",30,complete,C39R01_10292026,0
+C39R02,39,2,field,still_radar,no_obstacles,"2 people moving forward and back (8m, ±45°)",30,complete,C39R02_10292026,0
+C39R03,39,3,field,still_radar,no_obstacles,"2 people moving forward and back (8m, ±45°)",30,complete,C39R03_10292026,0
+C40R01,40,1,field,still_radar,no_obstacles,"2 people moving side to side (4m, 8m)",30,complete,C40R01_10292026,0
+C40R02,40,2,field,still_radar,no_obstacles,"2 people moving side to side (4m, 8m)",30,complete,C40R02_10292026,0
+C40R03,40,3,field,still_radar,no_obstacles,"2 people moving side to side (4m, 8m)",30,complete,C40R03_10292026,0
+C41R01,41,1,field,moving_radar,no_obstacles,Stationary person,30,complete,C41R01_10292026,0
+C41R02,41,2,field,moving_radar,no_obstacles,Stationary person,30,complete,C41R02_10292026,0
+C41R03,41,3,field,moving_radar,no_obstacles,Stationary person,30,complete,C41R03_10292026,0
+C42R01,42,1,field,moving_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,complete,C42R01_10292026,0
+C42R02,42,2,field,moving_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,complete,C42R02_10292026,0
+C42R03,42,3,field,moving_radar,no_obstacles,"Person moving forward and back (8m, 0°)",30,complete,C42R03_10292026,0
 C43R01,43,1,field,moving_radar,no_obstacles,"Person moving side to side, 2m",30,pending,,0
 C43R02,43,2,field,moving_radar,no_obstacles,"Person moving side to side, 2m",30,pending,,0
 C43R03,43,3,field,moving_radar,no_obstacles,"Person moving side to side, 2m",30,pending,,0
-C44R01,44,1,field,moving_radar,no_obstacles,"Person moving side to side, 4m",30,pending,,0
-C44R02,44,2,field,moving_radar,no_obstacles,"Person moving side to side, 4m",30,pending,,0
-C44R03,44,3,field,moving_radar,no_obstacles,"Person moving side to side, 4m",30,pending,,0
-C45R01,45,1,field,moving_radar,no_obstacles,"Person moving side to side, 8m",30,pending,,0
-C45R02,45,2,field,moving_radar,no_obstacles,"Person moving side to side, 8m",30,pending,,0
-C45R03,45,3,field,moving_radar,no_obstacles,"Person moving side to side, 8m",30,pending,,0
+C44R01,44,1,field,moving_radar,no_obstacles,"Person moving side to side, 4m",30,complete,C44R01_10292026,0
+C44R02,44,2,field,moving_radar,no_obstacles,"Person moving side to side, 4m",30,complete,C44R02_10292026,0
+C44R03,44,3,field,moving_radar,no_obstacles,"Person moving side to side, 4m",30,complete,C44R03_10292026,0
+C45R01,45,1,field,moving_radar,no_obstacles,"Person moving side to side, 8m",30,complete,C45R01_10292026,0
+C45R02,45,2,field,moving_radar,no_obstacles,"Person moving side to side, 8m",30,complete,C45R02_10292026,1
+C45R03,45,3,field,moving_radar,no_obstacles,"Person moving side to side, 8m",30,complete,C45R03_10292026,0
 C46R01,46,1,field,moving_radar,no_obstacles,2 stationary people,30,pending,,0
 C46R02,46,2,field,moving_radar,no_obstacles,2 stationary people,30,pending,,0
 C46R03,46,3,field,moving_radar,no_obstacles,2 stationary people,30,pending,,0

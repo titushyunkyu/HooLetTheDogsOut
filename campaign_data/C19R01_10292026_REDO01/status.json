@@ -1,0 +1,35 @@
+{
+  "status": "complete",
+  "started_utc": "2026-10-30T02:10:28+00:00",
+  "finished_utc": "2026-10-30T02:10:59+00:00",
+  "exit_code": 0,
+  "duration_seconds_used": 15,
+  "elapsed_wall_seconds_including_startup": 30.45,
+  "quality": {
+    "passed": true,
+    "checks": {
+      "app_exited_successfully": true,
+      "radar_frames_csv": true,
+      "radar_points_csv": true,
+      "imu_csv": true,
+      "raw_radar_packets": true,
+      "minimum_radar_frames": true,
+      "minimum_imu_samples": true,
+      "no_imu_worker_failure": true,
+      "no_radar_worker_failure": true
+    },
+    "counts": {
+      "frames": 205,
+      "points": 4946,
+      "imu_samples": 200
+    },
+    "estimated_frame_coverage": 0.752,
+    "estimated_imu_sample_fraction": 1.333,
+    "qa_warnings": [
+      "Low frame coverage; examine packet loss"
+    ],
+    "note": "Threshold checks only; they do not establish detection accuracy or clock sync."
+  },
+  "redo_requested_utc": "2026-10-30T02:11:10+00:00",
+  "redo_reason": ""
+}
