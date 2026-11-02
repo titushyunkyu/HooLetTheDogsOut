@@ -17,14 +17,98 @@ then run:
   --cfg config04_AOP_8m.cfg \
   --imu-hz 10
 
-To run test_compensate:
+To run test_compensate using campaign_data:
 
 compensating:
-.\.venv\Scripts\python.exe .\test_compensate\compensate.py C18R01
+.\.venv\Scripts\python.exe .\test_compensate\compensate.py C##R##
 
-plotting:
-.\.venv\Scripts\python.exe .\test_compensate\plot_movers.py C18R01 --animate
-.\.venv\Scripts\python.exe .\test_compensate\plot_compensation.py C18R01 --animate
+plotting:s
+.\.venv\Scripts\python.exe .\test_compensate\plot_movers.py C##R## --animate
+.\.venv\Scripts\python.exe .\test_compensate\plot_compensation.py C##R## --animate
+
+**************** Test Cases ****************
+
+Naming convention for tests:
+C##R##_MMDDYYYY — (Case #, Run #, Date)
+Ex. C07R02_10252026
+
+Room (1–32)
+Still radar, no obstacles
+1. Stationary person
+2. Person moving forward and back (8m, 0°)
+3. Person moving side to side, 2m
+4. Person moving side to side, 4m
+5. Person moving side to side, 8m
+6. 2 stationary people
+7. 2 people moving forward and back (8m, ±45°)
+8. 2 people moving side to side (4m, 8m)
+Still radar, with obstacles
+ 9. Stationary person
+ 10. Person moving forward and back (8m, 0°)
+ 11. Person moving side to side, 2m
+ 12. Person moving side to side, 4m
+ 13. Person moving side to side, 8m
+ 14. 2 stationary people
+ 15. 2 people moving forward and back (8m, ±45°)
+ 16. 2 people moving side to side (4m, 8m)
+Moving radar, no obstacles
+ 17. Stationary person
+ 18. Person moving forward and back (8m, 0°)
+ 20. Person moving side to side, 4m
+ 21. Person moving side to side, 8m
+ 22. 2 stationary people
+ 23. 2 people moving forward and back (8m, ±45°)
+ 24. 2 people moving side to side (4m, 8m)
+Moving radar, with obstacles
+ 25. Stationary person
+ 26. Person moving forward and back (8m, 0°)
+ 28. Person moving side to side, 4m
+ 29. Person moving side to side, 8m
+ 30. 2 stationary people
+ 31. 2 people moving forward and back (8m, ±45°)
+ 32. 2 people moving side to side (4m, 8m)
+
+Field (33–48)
+Still radar, no obstacles
+ 33. Stationary person
+ 34. Person moving forward and back (8m, 0°)
+ 35. Person moving side to side, 2m
+ 36. Person moving side to side, 4m
+ 37. Person moving side to side, 8m
+ 38. 2 stationary people
+ 39. 2 people moving forward and back (8m, ±45°)
+ 40. 2 people moving side to side (4m, 8m)
+Moving radar, no obstacles
+ 41. Stationary person
+ 42. Person moving forward and back (8m, 0°)
+ 43. Person moving side to side, 2m
+ 44. Person moving side to side, 4m
+ 45. Person moving side to side, 8m
+ 46. 2 stationary people
+ 47. 2 people moving forward and back (8m, ±45°)
+ 48. 2 people moving side to side (4m, 8m)
+
+Near Building (49–54)
+Still radar
+ 49. Moving person behind building
+ 50. Person turning building corner (into radar)
+ 51. Person turning building corner (away from radar)
+Moving radar
+ 52. Moving person behind building
+ 53. Person turning building corner (into radar)
+ 54. Person turning building corner (away from radar)
+
+Near Trees (55–60)
+Still radar
+ 55. Moving person behind trees
+ 56. Person turning tree corner (into radar)
+ 57. Person turning tree corner (away from radar)
+Moving radar
+ 58. Moving person behind trees
+ 59. Person turning tree corner (into radar)
+ 60. Person turning tree corner (away from radar)
+
+********************************************
 
 fix script:
 
