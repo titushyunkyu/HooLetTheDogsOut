@@ -368,6 +368,26 @@ def static_plot(args, D, plt):
 # =============================================================================
 # animation: one radar frame at a time
 # =============================================================================
+FFMPEG_MISSING = ("saving .mp4 needs ffmpeg. Easiest fix (one time, from the repo root):\n"
+                  "  .\\.venv\\Scripts\\python.exe -m pip install imageio-ffmpeg\n"
+                  "or install ffmpeg itself (winget install ffmpeg, then open a new terminal),\n"
+                  "or save a GIF instead: --save something.gif")
+
+
+def find_ffmpeg():
+    """Path to an ffmpeg program: the one on PATH, else the copy bundled with the
+    imageio-ffmpeg package (pip install imageio-ffmpeg); None if neither exists."""
+    import shutil
+    exe = shutil.which(matplotlib.rcParams["animation.ffmpeg_path"]) or shutil.which("ffmpeg")
+    if exe is None:
+        try:
+            import imageio_ffmpeg
+            exe = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            exe = None
+    return exe
+
+
 def save_video(fig, animated, draw_frame, n, path, fps):
     """Write the animation to .mp4 (via ffmpeg) or .gif (via Pillow), fast.
 
@@ -376,16 +396,15 @@ def save_video(fig, animated, draw_frame, n, path, fps):
     top of it - the same trick the live window uses - so a frame takes a few
     milliseconds instead of a full figure redraw.
     """
-    import shutil
     import subprocess
     from PIL import Image
 
     suffix = path.suffix.lower()
     if suffix not in (".mp4", ".m4v", ".mov", ".gif"):
         raise SystemExit("--save must end in .mp4 or .gif")
-    ffmpeg = shutil.which(matplotlib.rcParams["animation.ffmpeg_path"]) or shutil.which("ffmpeg")
+    ffmpeg = find_ffmpeg() if suffix != ".gif" else None
     if suffix != ".gif" and ffmpeg is None:
-        raise SystemExit("saving .mp4 needs ffmpeg on your PATH - install it, or use --save something.gif")
+        raise SystemExit(FFMPEG_MISSING)
     if suffix == ".gif" and n > 600:
         print(f"warning: {n} frames is a very large GIF - consider .mp4, or --start/--end/--step")
 

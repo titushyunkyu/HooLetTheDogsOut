@@ -1,20 +1,31 @@
 r"""
-All points vs. moving points, side by side, from compensate.py's output -
-either as one static picture, or as an animation one radar frame at a time.
+All points vs. moving points, from compensate.py's output - either as one static
+picture, or as an animation one radar frame at a time.
 
-  Left : every point, ground-fixed (x_w, y_w)       - walls + movers
-  Right: only the moving points (is_mover)          - walls removed
-  Below: points per frame over time (all vs. moving), with a cursor when animating
-Both top-down panels use the same axes and the same colour scale (compensated
+  Panel 1: every point, ground-fixed                - walls + movers
+  Panel 2: only the moving points (is_mover)        - walls removed
+  Below  : points per frame over time (all vs. moving), with a cursor when animating
+Both point panels use the same axes and the same colour scale (compensated
 doppler: blue = approaching, red = receding, grey = ~still), and show where the
 radar was (triangle) and its path.
+
+Three views of the same ground-fixed points (x_w right, y_w forward, z_w up, as
+written by compensate.py; z_w = 0 is the radar's height at the first frame):
+  plot_movers.py        top-down    x_w vs y_w   (panels side by side)
+  plot_movers_front.py  radar POV   x_w vs z_w   (looking along the starting boresight)
+  plot_movers_side.py   side view   y_w vs z_w   (seen from the radar's right side)
+The front and side views squash depth: everything along the line of sight lands
+on the same spot, so a near mover and a far wall can overlap. Movers are drawn on
+top. The two extra views stack their panels vertically, since they are wide and flat.
 
 Needs plot_compensation.py in the same folder (it reuses its look and its fast
 video writer).
 
-Usage (Windows, from the repo root):
+Usage (Windows, from the repo root; the same options work for all three scripts):
   A session name works instead of the CSV path (see sessions.py), e.g.
     .\.venv\Scripts\python.exe .\test_compensate\plot_movers.py C18R01 --animate
+    .\.venv\Scripts\python.exe .\test_compensate\plot_movers_front.py C18R01 --animate
+    .\.venv\Scripts\python.exe .\test_compensate\plot_movers_side.py C18R01 --animate
   Static picture (saves movers_plot.png next to the CSV and opens a window):
     .\.venv\Scripts\python.exe .\test_compensate\plot_movers.py .\test_compensate\points_compensated.csv
   Animation:
@@ -30,7 +41,8 @@ Options
   --ego PATH      ego_velocity.csv (default: next to points_compensated.csv)
   --no-show       don't open a window
   Static only:   --last-frames N  frames drawn together (default 0 = the whole recording)
-                 --out PATH       output PNG (default movers_plot.png next to the CSV)
+                 --out PATH       output PNG (default next to the CSV: movers_plot.png,
+                                  movers_front.png or movers_side.png)
   Animation only: --start S --end S --speed X --step N --trail N --save PATH
                  (same meaning as in plot_compensation.py)
   Keys while the animation window is open:
@@ -48,6 +60,20 @@ from plot_compensation import (BLUE, INK, INK_2, GRID, SURFACE, DIVERGING,
                                style, style_colorbar, save_video)
 
 GREY_LINE = "#9a9993"
+
+# Which columns each view draws. h = horizontal axis, v = vertical axis; ph/pv are the
+# radar position columns from ego_velocity.csv for the same two axes.
+VIEWS = {
+    "top": dict(h="x_w", v="y_w", ph="px_w", pv="py_w",
+                hlabel="x_w (m, right)", vlabel="y_w (m, forward)",
+                name="top-down", out="movers_plot.png", stacked=False),
+    "front": dict(h="x_w", v="z_w", ph="px_w", pv="pz_w",
+                  hlabel="x_w (m, right)", vlabel="z_w (m, up; 0 = radar start height)",
+                  name="radar POV", out="movers_front.png", stacked=True),
+    "side": dict(h="y_w", v="z_w", ph="py_w", pv="pz_w",
+                 hlabel="y_w (m, forward)", vlabel="z_w (m, up; 0 = radar start height)",
+                 name="side view", out="movers_side.png", stacked=True),
+}
 
 
 # =============================================================================
@@ -79,22 +105,25 @@ def load(args):
                                      n_mov=("moving", "sum")).sort_values("ns")
     t0 = fr.ns.iloc[0] / 1e9
     fr["t"] = fr.ns / 1e9 - t0
-    if ego is not None and {"px_w", "py_w"} <= set(ego.columns):
-        pos = ego.set_index("frame")[["px_w", "py_w"]]
-        fr = fr.join(pos, how="left").fillna({"px_w": 0.0, "py_w": 0.0})
-    else:
-        fr["px_w"], fr["py_w"] = 0.0, 0.0
+    cols = [c for c in ("px_w", "py_w", "pz_w") if ego is not None and c in ego.columns]
+    if cols:
+        fr = fr.join(ego.set_index("frame")[cols], how="left")
+    for c in ("px_w", "py_w", "pz_w"):                 # missing -> radar drawn at the origin
+        fr[c] = fr[c].fillna(0.0) if c in fr else 0.0
     return df, fr, rule
 
 
-def limits(df, fr):
-    """Equal-aspect limits covering the points and the radar path."""
-    x = np.r_[df.x_w.values, fr.px_w.values]
-    y = np.r_[df.y_w.values, fr.py_w.values]
-    xlo, xhi = np.nanpercentile(x, [0.5, 99.5])
-    ylo, yhi = np.nanpercentile(y, [0.5, 99.5])
-    pad = 0.5
-    return (np.floor(xlo) - pad, np.ceil(xhi) + pad), (min(-0.5, np.floor(ylo) - pad), np.ceil(yhi) + pad)
+def limits(df, fr, V):
+    """Equal-aspect limits covering nearly all points (0.5-99.5 percentile, so a few
+    stray points don't shrink the picture) and all of the radar path."""
+    pad, out = 0.5, []
+    for col, pcol in ((V["h"], V["ph"]), (V["v"], V["pv"])):
+        lo, hi = np.nanpercentile(df[col].values, [0.5, 99.5])
+        # keep the radar at least 0.25 m inside the edge, rounded out to the next 0.5 m
+        r_lo = np.floor((fr[pcol].min() - 0.25) * 2) / 2
+        r_hi = np.ceil((fr[pcol].max() + 0.25) * 2) / 2
+        out.append((min(np.floor(lo) - pad, r_lo), max(np.ceil(hi) + pad, r_hi)))
+    return out
 
 
 def colour_norm(df):
@@ -105,14 +134,29 @@ def colour_norm(df):
     return TwoSlopeNorm(vmin=-lim, vcenter=0, vmax=lim)
 
 
-def make_figure(plt, df, fr, title):
-    fig = plt.figure(figsize=(15, 9), facecolor=SURFACE)
-    gs = fig.add_gridspec(2, 3, height_ratios=[3.2, 1], width_ratios=[1, 1, 0.03],
-                          hspace=0.32, wspace=0.12, left=0.06, right=0.94, top=0.9, bottom=0.08)
-    ax_all, ax_mov = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1])
-    cax = fig.add_subplot(gs[0, 2])
-    ax_cnt = fig.add_subplot(gs[1, :2])
-    (xl, yl) = limits(df, fr)
+def make_figure(plt, df, fr, title, V):
+    (xl, yl) = limits(df, fr, V)
+    if V["stacked"]:          # front / side: wide, flat panels -> one above the other
+        # figure width follows the data's width-to-height ratio, so the equal-aspect
+        # panels fill the figure instead of floating in empty space
+        panel_h = 3.7                                          # inches per point panel
+        panel_w = float(np.clip(panel_h * (xl[1] - xl[0]) / (yl[1] - yl[0]), 6.0, 13.0))
+        left_in, right_in = 1.0, 1.3                           # room for y labels / colourbar
+        fig_w = panel_w + left_in + right_in
+        fig = plt.figure(figsize=(fig_w, 13), facecolor=SURFACE)
+        gs = fig.add_gridspec(3, 2, height_ratios=[1, 1, 0.5], width_ratios=[1, 0.025],
+                              hspace=0.35, wspace=0.04, left=left_in / fig_w,
+                              right=1 - right_in / fig_w, top=0.93, bottom=0.06)
+        ax_all, ax_mov = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[1, 0])
+        cax = fig.add_subplot(gs[:2, 1])
+        ax_cnt = fig.add_subplot(gs[2, 0])
+    else:                     # top-down: side by side
+        fig = plt.figure(figsize=(15, 9), facecolor=SURFACE)
+        gs = fig.add_gridspec(2, 3, height_ratios=[3.2, 1], width_ratios=[1, 1, 0.03],
+                              hspace=0.32, wspace=0.12, left=0.06, right=0.94, top=0.9, bottom=0.08)
+        ax_all, ax_mov = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1])
+        cax = fig.add_subplot(gs[0, 2])
+        ax_cnt = fig.add_subplot(gs[1, :2])
     for ax in (ax_all, ax_mov):
         ax.set_xlim(xl)
         ax.set_ylim(yl)
@@ -124,14 +168,15 @@ def make_figure(plt, df, fr, title):
     ax_cnt.set_ylim(0, max(1, fr.n_all.max()) * 1.15)
     ax_cnt.legend(loc="upper left", ncol=2, fontsize=8, frameon=False, labelcolor=INK_2)
     style(ax_cnt, "Points per radar frame", "points", "time since start (s)")
-    fig.suptitle(title, x=0.06, ha="left", fontsize=13, color=INK, fontweight="bold", y=0.975)
+    fig.suptitle(title, x=ax_cnt.get_position().x0, ha="left", fontsize=13, color=INK,
+                 fontweight="bold", y=0.975)
     return fig, ax_all, ax_mov, cax, ax_cnt
 
 
 # =============================================================================
 # static picture
 # =============================================================================
-def static_plot(args, df, fr, rule, plt):
+def static_plot(args, df, fr, rule, plt, V):
     frames = fr.index.values
     if args.last_frames > 0:
         frames = frames[-args.last_frames:]
@@ -141,25 +186,28 @@ def static_plot(args, df, fr, rule, plt):
     mov = win[win.moving]
     norm = colour_norm(df)
     name = args.compensated_csv.resolve().parent.name
-    fig, ax_all, ax_mov, cax, ax_cnt = make_figure(plt, df, fr, f"All points vs. moving points - {name}")
+    fig, ax_all, ax_mov, cax, ax_cnt = make_figure(
+        plt, df, fr, f"All points vs. moving points ({V['name']}) - {name}", V)
+    h, v = V["h"], V["v"]
 
     n = len(win)
     size = 10 if n <= 3000 else max(1.5, 10 * np.sqrt(3000 / n))   # shrink markers for many points
-    sc = ax_all.scatter(win.x_w, win.y_w, c=win.doppler_comp, cmap=DIVERGING, norm=norm, s=size, linewidths=0)
-    ax_mov.scatter(mov.x_w, mov.y_w, c=mov.doppler_comp, cmap=DIVERGING, norm=norm,
+    sc = ax_all.scatter(win[h], win[v], c=win.doppler_comp, cmap=DIVERGING, norm=norm, s=size, linewidths=0)
+    ax_mov.scatter(mov[h], mov[v], c=mov.doppler_comp, cmap=DIVERGING, norm=norm,
                    s=max(size, 4), linewidths=0)
-    P = fr.loc[frames, ["px_w", "py_w"]].values
+    P = fr.loc[frames, [V["ph"], V["pv"]]].values
     for ax in (ax_all, ax_mov):
         ax.plot(P[:, 0], P[:, 1], color=INK_2, linewidth=1.2, zorder=4)
         ax.scatter([P[-1, 0]], [P[-1, 1]], marker="^", s=60, color=INK, zorder=5)
     pct = 100 * len(mov) / max(1, n)
-    style(ax_all, f"All points ({n:,}, {len(frames)} frames)", "y_w (m)", "x_w (m)")
-    style(ax_mov, f"Moving points only ({len(mov):,} = {pct:.0f}%, {rule})", None, "x_w (m)")
+    style(ax_all, f"All points ({n:,}, {len(frames)} frames)", V["vlabel"], V["hlabel"])
+    style(ax_mov, f"Moving points only ({len(mov):,} = {pct:.0f}%, {rule})",
+          V["vlabel"] if V["stacked"] else None, V["hlabel"])
     style_colorbar(fig.colorbar(sc, cax=cax), "compensated doppler (m/s): blue = approaching, red = receding")
     if len(frames) < len(fr):
         ax_cnt.axvspan(fr.t.loc[frames[0]], fr.t.loc[frames[-1]], color=BLUE, alpha=0.08, linewidth=0)
 
-    out = args.out or args.compensated_csv.with_name("movers_plot.png")
+    out = args.out or args.compensated_csv.with_name(V["out"])
     fig.savefig(out, dpi=130, bbox_inches="tight", facecolor=SURFACE)
     print(f"wrote {out}")
     if not args.no_show:
@@ -169,7 +217,7 @@ def static_plot(args, df, fr, rule, plt):
 # =============================================================================
 # animation: one radar frame at a time
 # =============================================================================
-def animate(args, df, fr, rule, plt):
+def animate(args, df, fr, rule, plt, V):
     from matplotlib.animation import FuncAnimation
 
     sel = fr
@@ -181,15 +229,17 @@ def animate(args, df, fr, rule, plt):
     if sel.empty:
         raise SystemExit("no radar frames in the chosen --start / --end range")
     frame_ids, frame_t = sel.index.values, sel.t.values
-    P = sel[["px_w", "py_w"]].values
+    P = sel[[V["ph"], V["pv"]]].values
     n = len(frame_ids)
 
-    by = {f: g[["x_w", "y_w", "doppler_comp"]].values for f, g in df.groupby("frame_num")}
-    by_mov = {f: g[["x_w", "y_w", "doppler_comp"]].values for f, g in df[df.moving].groupby("frame_num")}
+    cols = [V["h"], V["v"], "doppler_comp"]
+    by = {f: g[cols].values for f, g in df.groupby("frame_num")}
+    by_mov = {f: g[cols].values for f, g in df[df.moving].groupby("frame_num")}
     empty = np.empty((0, 3))
     norm = colour_norm(df)
     name = args.compensated_csv.resolve().parent.name
-    fig, ax_all, ax_mov, cax, ax_cnt = make_figure(plt, df, fr, f"All points vs. moving points - {name}")
+    fig, ax_all, ax_mov, cax, ax_cnt = make_figure(
+        plt, df, fr, f"All points vs. moving points ({V['name']}) - {name}", V)
     if args.start is not None or args.end is not None:
         ax_cnt.set_xlim(frame_t[0] - 0.5, frame_t[-1] + 0.5)
     cursor = ax_cnt.axvline(frame_t[0], color=INK, linewidth=1.2)
@@ -202,8 +252,9 @@ def animate(args, df, fr, rule, plt):
         layers[key + "_cur"] = ax.scatter([], [], c=[], **cur_kw)
         layers[key + "_path"], = ax.plot([], [], color=INK_2, linewidth=1.2, zorder=4)
         layers[key + "_radar"] = ax.scatter([P[0, 0]], [P[0, 1]], marker="^", s=60, color=INK, zorder=5)
-    style(ax_all, "All points, ground-fixed (▲ = radar)", "y_w (m)", "x_w (m)", size=10)
-    style(ax_mov, f"Moving points only ({rule})", None, "x_w (m)", size=10)
+    style(ax_all, "All points, ground-fixed (▲ = radar)", V["vlabel"], V["hlabel"], size=10)
+    style(ax_mov, f"Moving points only ({rule})", V["vlabel"] if V["stacked"] else None,
+          V["hlabel"], size=10)
     style_colorbar(fig.colorbar(layers["all_cur"], cax=cax),
                    "compensated doppler (m/s): blue = approaching, red = receding")
     status = ax_all.text(0.02, 0.98, "", transform=ax_all.transAxes, ha="left", va="top",
@@ -271,8 +322,11 @@ def animate(args, df, fr, rule, plt):
 # =============================================================================
 # command line
 # =============================================================================
-def main():
-    ap = argparse.ArgumentParser(description="All points vs. moving points, from compensate.py output")
+def main(view="top"):
+    """view = "top" (this script), "front" (plot_movers_front.py) or "side" (plot_movers_side.py)."""
+    V = VIEWS[view]
+    ap = argparse.ArgumentParser(
+        description=f"All points vs. moving points, {V['name']}, from compensate.py output")
     ap.add_argument("compensated_csv",
                     help="a session (C18R01, a folder name, or a folder path) - "
                          "or a points_compensated.csv from compensate.py")
@@ -312,9 +366,9 @@ def main():
     if df.empty:
         raise SystemExit("no compensated points in this file")
     if args.animate:
-        animate(args, df, fr, rule, plt)
+        animate(args, df, fr, rule, plt, V)
     else:
-        static_plot(args, df, fr, rule, plt)
+        static_plot(args, df, fr, rule, plt, V)
 
 
 if __name__ == "__main__":

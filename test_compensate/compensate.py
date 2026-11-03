@@ -17,7 +17,9 @@ Pipeline
                        which removes the jitter of frames arriving over UART
   1. Attitude        - SLERP the IMU attitude to each frame time and rotate everything
                        into a "nav" frame: gravity-levelled (z = true up) with the yaw
-                       zeroed so the radar boresight points along +y at the first frame
+                       zeroed so the radar boresight points along +y at the first frame.
+                       This is what compensates the radar's ROTATION: each frame's points
+                       are turned back by however far the device had turned at that moment.
   2. Radar fits      - per frame: MSAC-RANSAC, then a MAP (regularised least-squares)
                        refit of the radar's own velocity in nav axes, with a weak prior
                        that is tight on vertical speed (walkers barely move up/down).
@@ -33,6 +35,11 @@ Pipeline
                        static scene; then step 3 is repeated. IMU-"still" frames whose
                        radar fit agrees with a clearly-moving prediction are switched to
                        moving (an accelerometer can't feel steady motion).
+  4b. Rotation check - if the device turned: find the radar-IMU time offset and the tilt
+                       source (IMU / smoothed / start) that make the static scene sharpest,
+                       then redo steps 1-4 with them. Prints whether the rotation correction
+                       sharpens the scene; a warning means the mounting (R_IMU_FROM_RADAR) is
+                       probably wrong - run check_rotation.py --mounting.
   5. Compensation    - doppler_comp = doppler + u . v_sensor, with a per-point sigma;
                        static = |doppler_comp| < STATIC_K * sigma.
                        Positions: rotated into nav axes, plus the radar's own position
@@ -50,14 +57,17 @@ Usage (Windows, from the repo root):
       explicit files; outputs go to test_compensate\results\<folder that holds points.csv>\
   add --out-dir DIR   to write the outputs somewhere else
   add --sweep         to also print the held-out residual for several smoothing widths
-  add --calibrate     to estimate TIME_OFFSET_S and R_IMU_FROM_RADAR instead (needs a
-                      recording made with clutter removal OFF, see calibrate() below)
+  add --calibrate     to estimate TIME_OFFSET_S and R_IMU_FROM_RADAR from a stand-still,
+                      turn-in-place recording (clutter removal OFF). For a recording where you
+                      also move, use check_rotation.py --mounting instead.
 
 Before trusting the outputs on the real device:
   * Turn static clutter removal OFF in the chirp cfg and set CLUTTER_REMOVAL_ON = False.
   * Have the Pi log the BNO08x GAME rotation vector (no magnetometer) - see the notes at
     the bottom. The script works with either one; it can't tell which you logged.
-  * Run --calibrate once on a spin-in-place recording and paste in the results.
+  * Run check_rotation.py --mounting once on a recording where you turn the device a lot
+    (say +-45 deg) near walls or furniture, and paste in the R_IMU_FROM_RADAR it suggests.
+    Until then the boards are assumed to point the same way.
 """
 # =============================================================================
 # IMPORTS
@@ -82,7 +92,14 @@ from scipy.spatial.transform import Rotation as R, Slerp
 # Rotation that takes a vector in RADAR axes (TI: x right, y boresight, z up) into
 # IMU axes:  p_imu = R_IMU_FROM_RADAR @ p_radar.   Identity = the axes printed on
 # both boards agree.
-R_IMU_FROM_RADAR = np.eye(3)
+# Measured on our device (Nov 2026): the IMU board is turned 180 deg about the vertical
+# relative to the radar - IMU x = radar -x, IMU y = radar -y, IMU z = radar +z. Found on
+# C42R02: the radar's own tilt (from the floor in each frame) followed the IMU's rotation
+# about x with the OPPOSITE sign, and this mounting gave the sharpest scene on both C42R02
+# and C18R01. With identity, every up/down tilt was applied backwards (turning left/right
+# is not affected by this kind of mistake). Re-check after rebuilding the enclosure:
+# check_rotation.py --mounting, and watch the "up/down check" line of every run.
+R_IMU_FROM_RADAR = np.diag([-1.0, -1.0, 1.0])
 LEVER_ARM_M = np.zeros(3)      # radar antenna position relative to the IMU chip, in IMU axes (m).
                                # Only used with FUSE_ACCEL: the accelerometer feels the IMU chip's
                                # motion, the radar measures the antenna's. A few cm -> zeros is fine.
@@ -177,6 +194,34 @@ MAX_GAP_S = 0.5                # s   : no anchor within this -> v = 0 (left unco
 STILL_ANCHORS = False          # True: IMU-still frames are also v = 0 anchors (ramps into a stop)
 STILL_SIGMA = 0.02             # m/s : how sure a "still" frame is that v = 0
 SMOOTH_CAUSAL = False          # True: only use frames before (what a live device could do)
+
+# ---- making sure the radar's ROTATION is compensated ----
+# The points of every frame are rotated by the IMU orientation at that frame's time. That
+# only works if (1) the radar and IMU clocks line up, (2) the IMU's orientation is right,
+# and (3) R_IMU_FROM_RADAR says how the boards are mounted. Each run checks (1) and (2) on
+# the recording itself: walls only line up into thin lines in the ground-fixed map when
+# the rotation is applied at the right moment and about the right axes, so the settings
+# that make the static scene SHARPEST are the right ones. (3) is a one-time calibration:
+# run check_rotation.py --mounting on a recording where you turn the device.
+AUTO_TIME_OFFSET = True        # find the radar-IMU time offset that makes the static scene sharpest
+                               # (searched around TIME_OFFSET_S, +-TIME_SEARCH_S) and use it
+TIME_SEARCH_S = 0.3            # s
+TILT_MODE = "auto"             # how much of the IMU's TILT (pitch/roll) to trust. Its heading (yaw) is
+                               # always used. The BNO08x works out "down" partly from its accelerometer,
+                               # so hand acceleration can fool its tilt by several degrees.
+                               #   "imu"      : use the IMU's tilt as reported
+                               #   "smoothed" : keep only slow tilt changes (averaged over TILT_SMOOTH_S)
+                               #   "start"    : keep the tilt the device had at the start
+                               #   "auto"     : each run, use whichever of the three gives the sharpest scene
+TILT_SMOOTH_S = 1.0            # s
+ROT_CHECK_MIN_DEG_S = 10.0     # only tune timing/tilt if the device turned at least this fast (95th
+                               # percentile of the gyro); with less rotation the choice doesn't matter
+SHARP_CELL_M = 0.2             # grid cell for the sharpness score
+SHARP_MIN_GAIN = 0.02          # only change a setting if it sharpens the scene by more than this
+TILT_DROP_MIN_GAIN = 0.05      # ... but only stop using the IMU's tilt if that sharpens it by more
+                               # than this: without it, up/down rotation is not compensated at all
+FLOOR_CHECK = True             # every run: measure the radar's tilt from the floor in each frame and
+                               # check that compensation removes it (the "up/down check" line)
 
 # ---- output positions ----
 TRANSLATE_POSITIONS = True     # True : x_w, y_w, z_w are fixed to the GROUND. The radar's own
@@ -353,6 +398,173 @@ def nav_rotation(slerp, R_ir, t0):
         x = R_start.apply([1.0, 0.0, 0.0])
         R_yaw = R.from_euler("z", -np.arctan2(x[1], x[0]))
     return R_yaw, R_start
+
+
+# =============================================================================
+# ROTATION: tilt handling and the sharpness check
+# =============================================================================
+def with_tilt(imu, mode):
+    """Copy of the IMU data with its tilt replaced according to mode (see TILT_MODE).
+
+    Every orientation is split into heading (a turn about the vertical) and tilt
+    (which way "up" points in the IMU's own axes). Only the tilt is changed; the heading
+    is always the IMU's. Up-vectors are used rather than angles, so this works however
+    the IMU board is mounted.
+    """
+    if mode == "imu":
+        return imu
+    q = imu["q_wi"]
+    up = q.inv().apply([0.0, 0.0, 1.0])            # world "up" seen in IMU axes, per sample
+    if mode == "start":
+        new_up = np.tile(up[0], (len(up), 1))
+    elif mode == "smoothed":
+        dt = np.median(np.diff(imu["t"]))
+        sig = max(TILT_SMOOTH_S / dt, 1e-6)
+        k = np.arange(-int(3 * sig), int(3 * sig) + 1)
+        w = np.exp(-0.5 * (k / sig) ** 2)
+        norm = np.convolve(np.ones(len(up)), w, mode="same")   # near the ends: average real samples only
+        new_up = np.column_stack([np.convolve(up[:, c], w, mode="same") / norm for c in range(3)])
+        new_up /= np.linalg.norm(new_up, axis=1, keepdims=True)
+    else:
+        raise ValueError(f"unknown TILT_MODE {mode!r}")
+    z = np.array([0.0, 0.0, 1.0])
+
+    def level(u):
+        """rotation that turns IMU-axis vector u into world up (the smallest such turn)"""
+        axis = np.cross(u, z)
+        s_, c_ = np.linalg.norm(axis), float(np.dot(u, z))
+        if s_ < 1e-9:                              # already up (or exactly upside down)
+            return R.identity() if c_ > 0 else R.from_rotvec([np.pi, 0.0, 0.0])
+        return R.from_rotvec(axis / s_ * np.arctan2(s_, c_))
+    heading = [q[i] * level(up[i]).inv() for i in range(len(q))]      # q = heading * level(up)
+    q_new = R.concatenate([heading[i] * level(new_up[i]) for i in range(len(q))])
+    out = dict(imu)
+    out["q_wi"], out["slerp"] = q_new, Slerp(imu["t"], q_new)
+    return out
+
+
+def scene_smear(frames, imu, R_yaw, R_ir, dt=0.0, freeze=False):
+    """How smeared the static scene is in the ground-fixed map (entropy of a SHARP_CELL_M
+    grid; lower = sharper) if the IMU orientation is looked up dt seconds later than the
+    frame time - or, with freeze=True, if the rotation after the first frame is ignored.
+    Uses the static (fit-inlier) points between 1 and 9 m and the radar positions already
+    found, so it is cheap: nothing is re-fitted."""
+    t_lo, t_hi = imu["t"][0], imu["t"][-1]
+    t_first = frames[0]["t"]
+    X = []
+    for f in frames:
+        P = f["P"]
+        r = np.linalg.norm(P, axis=1)
+        m = f["inl_own"] & (r > 1.0) & (r < 9.0)
+        if not m.any():
+            continue
+        t = t_first if freeze else np.clip(f["t"] + dt, t_lo, t_hi)
+        X.append((R_yaw * imu["slerp"](t) * R_ir).apply(P[m]) + f["pos"])
+    if not X:
+        return np.nan
+    X = np.vstack(X)
+    _, c = np.unique(np.floor(X / SHARP_CELL_M).astype(np.int64), axis=0, return_counts=True)
+    p = c / c.sum()
+    return float(-(p * np.log(p)).sum())
+
+
+def floor_tilt(P, rng_):
+    """Tilt of the floor seen in points P (N,3; z roughly up): fits the plane z = a x + b y + c
+    to the low points with RANSAC. Returns (forward tilt, sideways tilt) in degrees, or None."""
+    m = (P[:, 2] < -0.5) & (np.hypot(P[:, 0], P[:, 1]) > 0.8)
+    Q = P[m]
+    if len(Q) < 15:
+        return None
+    A = np.c_[Q[:, 0], Q[:, 1], np.ones(len(Q))]
+    best = None
+    for _ in range(60):
+        s = rng_.choice(len(Q), 3, replace=False)
+        try:
+            c = np.linalg.solve(A[s], Q[s, 2])
+        except np.linalg.LinAlgError:
+            continue
+        inl = np.abs(A @ c - Q[:, 2]) < 0.12
+        if best is None or inl.sum() > best.sum():
+            best = inl
+    if best is None or best.sum() < 12 or best.mean() < 0.4:
+        return None
+    c, *_ = np.linalg.lstsq(A[best], Q[best, 2], rcond=None)
+    if abs(c[0]) > 0.6 or abs(c[1]) > 0.6:                 # steeper than ~30 deg: not a floor
+        return None
+    return np.degrees(np.arctan(c[1])), np.degrees(np.arctan(c[0]))
+
+
+def floor_check(frames, imu_raw, R_yaw, R_ir):
+    """Up/down check. In every frame, the floor's tilt as the radar sees it IS the radar's tilt.
+    Compare it with the tilt the IMU (+ R_IMU_FROM_RADAR) says the radar had: if compensation is
+    right, the two rise and fall together (correlation > 0, slope ~1). If the tilt is applied
+    backwards they move oppositely; if the floor estimate is too noisy they don't relate at all.
+    Returns a dict, or None if the floor is visible in too few frames."""
+    rng_ = np.random.default_rng(1)                # own generator: doesn't disturb the fits
+    t_lo, t_hi = imu_raw["t"][0], imu_raw["t"][-1]
+
+    def tilts(q):                                  # floor tilt implied by orientation q (radar -> nav)
+        up = q.inv().apply([0.0, 0.0, 1.0])        # true up in radar axes
+        return np.degrees(np.arctan(-up[1] / up[2])), np.degrees(np.arctan(-up[0] / up[2]))
+    meas, raw, used = [], [], []
+    for f in frames:
+        b = floor_tilt(f["P"], rng_)
+        if b is None or f["q_nr"].inv().apply([0.0, 0.0, 1.0])[2] < 0.3:
+            continue
+        meas.append(b)
+        used.append(tilts(f["q_nr"]))              # what compensation actually removed
+        raw.append(tilts(R_yaw * imu_raw["slerp"](np.clip(f["t"], t_lo, t_hi)) * R_ir))   # what the IMU says
+    if len(meas) < 40:
+        return None
+    meas, raw, used = np.array(meas), np.array(raw), np.array(used)
+    out = dict(n=len(meas))
+    for k, name in ((0, "fwd"), (1, "side")):
+        m, p, u = meas[:, k], raw[:, k], used[:, k]
+        mad = 1.4826 * np.median(np.abs(m - np.median(m)))
+        good = np.abs(m - np.median(m)) < 4 * max(mad, 0.5)          # drop wild floor fits
+        m, p, u = m[good], p[good], u[good]
+        ok = np.std(p) > 0.05
+        out[name] = dict(n=len(m), radar=np.std(m), imu=np.std(p), after=np.std(m - u),
+                         r=np.corrcoef(m, p)[0, 1] if ok else 0.0,
+                         slope=np.polyfit(p, m, 1)[0] if ok else 0.0)
+    return out
+
+
+def tune_rotation(frames, imu_raw, imu, R_yaw, R_ir):
+    """Pick the time offset and tilt mode that make the static scene sharpest.
+    Returns (extra time offset in s, tilt mode, report lines)."""
+    lines = []
+    dt_best, mode = 0.0, (TILT_MODE if TILT_MODE != "auto" else "imu")
+    base = scene_smear(frames, imu, R_yaw, R_ir)
+    if AUTO_TIME_OFFSET:
+        grid = np.round(np.arange(-TIME_SEARCH_S, TIME_SEARCH_S + 1e-9, 0.02), 3)
+        sc = {d: scene_smear(frames, imu, R_yaw, R_ir, d) for d in grid}
+        d0 = min(sc, key=sc.get)
+        for d in np.round(d0 + np.arange(-0.016, 0.0161, 0.004), 3):      # finer around the best
+            if abs(d) <= TIME_SEARCH_S and d not in sc:
+                sc[d] = scene_smear(frames, imu, R_yaw, R_ir, d)
+        d_best = min(sc, key=sc.get)
+        if base - sc[d_best] > SHARP_MIN_GAIN:
+            dt_best = float(d_best)
+            lines.append(f"time offset: radar and IMU line up best {dt_best * 1e3:+.0f} ms from TIME_OFFSET_S "
+                         f"(scene smear {base:.3f} -> {sc[d_best]:.3f})")
+            if abs(dt_best) >= TIME_SEARCH_S - 1e-6:
+                lines.append("  !! at the edge of the search - the real offset may be larger (raise TIME_SEARCH_S)")
+        else:
+            lines.append("time offset: TIME_OFFSET_S already lines up radar and IMU")
+    if TILT_MODE == "auto":
+        sc = {}
+        for m in ("imu", "smoothed", "start"):
+            sc[m] = scene_smear(frames, with_tilt(imu_raw, m), R_yaw, R_ir, dt_best)
+        best = min(sc, key=sc.get)
+        if best != "imu" and sc["imu"] - sc[best] > TILT_DROP_MIN_GAIN:
+            mode = best
+            lines.append(f"!! the IMU's tilt made the scene worse, so it is NOT used ('{best}') - up/down "
+                         f"rotation is only partly compensated in this run. Usual cause: R_IMU_FROM_RADAR "
+                         f"is wrong (run check_rotation.py --mounting)")
+        lines.append(f"tilt: using {mode!r} (scene smear: " +
+                     ", ".join(f"{m} {v:.3f}" for m, v in sc.items()) + ")")
+    return dt_best, mode, lines
 
 
 # =============================================================================
@@ -690,26 +902,14 @@ def add_imu_velocity(frames, imu, R_yaw):
         f["v_imu"] = v + lever
 
 
-def main(points_csv, imu_csv, out_dir, sweep=False):
-    # ---- STEP 0/1: load, frame times, attitude ----
-    pts = pd.read_csv(points_csv).reset_index(drop=True)   # row label = row position
-    imu = load_imu(imu_csv)
-    R_ir = R.from_matrix(R_IMU_FROM_RADAR)
-    w_all, snr_col = point_weights(pts)
-    print(f"point weights from column '{snr_col}'" if snr_col else "point weights: all equal (no SNR column)")
-
-    rows, fnums, t_frame = frame_table(pts)
+def run_pipeline(pts, imu, R_ir, rows, fnums, t_frame, w_all):
+    """Steps 1-4 for one choice of IMU orientation track and frame times.
+    Returns (frames, anchors, R_yaw, R_start) or None if no frame overlaps the IMU."""
     inside = (t_frame >= imu["t"][0]) & (t_frame <= imu["t"][-1])
     if not inside.any():
-        print("no radar frames fall inside the IMU recording - check the clocks / TIME_OFFSET_S")
-        return None, None
+        return None
     t0 = t_frame[inside][0]
     R_yaw, R_start = nav_rotation(imu["slerp"], R_ir, t0)
-    tilt = np.degrees(np.arcsin(np.clip(R_start.apply([0.0, 1.0, 0.0])[2], -1, 1)))   # boresight up/down
-    bank = np.degrees(np.arcsin(np.clip(R_start.apply([1.0, 0.0, 0.0])[2], -1, 1)))   # x axis up/down
-    print(f"nav frame: levelled, start yaw zeroed (at the start the boresight pointed "
-          f"{tilt:+.1f} deg above level, banked {bank:+.1f} deg)")
-
     frames = build_frames(pts, imu, R_yaw, R_ir, rows, fnums, t_frame, w_all)
     add_imu_velocity(frames, imu, R_yaw)           # used if FUSE_ACCEL (and by --sweep)
 
@@ -736,6 +936,78 @@ def main(points_csv, imu_csv, out_dir, sweep=False):
     pos[1:] = np.cumsum(0.5 * (Vf[1:] + Vf[:-1]) * np.diff(tf)[:, None], axis=0)
     for f, p in zip(frames, pos):
         f["pos"] = p
+    return frames, A, R_yaw, R_start
+
+
+def main(points_csv, imu_csv, out_dir, sweep=False):
+    # ---- STEP 0: load, frame times ----
+    pts = pd.read_csv(points_csv).reset_index(drop=True)   # row label = row position
+    imu_raw = load_imu(imu_csv)
+    R_ir = R.from_matrix(R_IMU_FROM_RADAR)
+    w_all, snr_col = point_weights(pts)
+    print(f"point weights from column '{snr_col}'" if snr_col else "point weights: all equal (no SNR column)")
+    rows, fnums, t_frame = frame_table(pts)
+
+    # ---- STEPS 1-4 (attitude, fits, velocity curve, guided passes) ----
+    mode = TILT_MODE if TILT_MODE != "auto" else "imu"
+    imu = with_tilt(imu_raw, mode)
+    res = run_pipeline(pts, imu, R_ir, rows, fnums, t_frame, w_all)
+    if res is None:
+        print("no radar frames fall inside the IMU recording - check the clocks / TIME_OFFSET_S")
+        return None, None
+    frames, A, R_yaw, R_start = res
+
+    # ---- rotation: line up the clocks and pick the tilt source, then redo steps 1-4 ----
+    rate95 = np.degrees(np.percentile(np.linalg.norm(imu_raw["gyro"], axis=1), 95))
+    rot_max = np.degrees((imu_raw["q_wi"][0].inv() * imu_raw["q_wi"]).magnitude().max())
+    dt_extra = 0.0
+    if (AUTO_TIME_OFFSET or TILT_MODE == "auto") and rate95 >= ROT_CHECK_MIN_DEG_S:
+        dt_extra, new_mode, lines = tune_rotation(frames, imu_raw, imu, R_yaw, R_ir)
+        for line in lines:
+            print(line)
+        if dt_extra != 0.0 or new_mode != mode:
+            mode, imu = new_mode, with_tilt(imu_raw, new_mode)
+            frames, A, R_yaw, R_start = run_pipeline(pts, imu, R_ir, rows, fnums,
+                                                     t_frame + dt_extra, w_all)
+    elif AUTO_TIME_OFFSET or TILT_MODE == "auto":
+        print(f"rotation tuning skipped: the device hardly turned (95% of the time slower than "
+              f"{rate95:.0f} deg/s) - time offset and tilt settings make no difference here")
+    tilt = np.degrees(np.arcsin(np.clip(R_start.apply([0.0, 1.0, 0.0])[2], -1, 1)))   # boresight up/down
+    bank = np.degrees(np.arcsin(np.clip(R_start.apply([1.0, 0.0, 0.0])[2], -1, 1)))   # x axis up/down
+    print(f"nav frame: levelled, start yaw zeroed (at the start the boresight pointed "
+          f"{tilt:+.1f} deg above level, banked {bank:+.1f} deg)")
+    # did applying the rotation help? (with it vs. ignoring every turn after the first frame)
+    s_on = scene_smear(frames, imu, R_yaw, R_ir)
+    s_off = scene_smear(frames, imu, R_yaw, R_ir, freeze=True)
+    verdict = ("rotation correction sharpens the scene" if s_off - s_on > SHARP_MIN_GAIN else
+               "!! rotation correction makes the scene WORSE - check R_IMU_FROM_RADAR with "
+               "check_rotation.py --mounting" if s_on - s_off > SHARP_MIN_GAIN else
+               "rotation makes little difference here")
+    print(f"rotation: device turned up to {rot_max:.0f} deg (95% of the time slower than {rate95:.0f} deg/s); "
+          f"scene smear {s_on:.3f} with rotation applied vs {s_off:.3f} ignored -> {verdict}")
+    print(f"time offset used: {TIME_OFFSET_S + dt_extra:+.3f} s, tilt: {mode}")
+    if FLOOR_CHECK:
+        fc = floor_check(frames, imu_raw, R_yaw, R_ir)
+        if fc is None:
+            print("up/down check: skipped (the floor isn't visible in enough frames)")
+        else:
+            F = fc["fwd"]
+            r_min = max(0.25, 2.5 / np.sqrt(F["n"]))      # smaller correlations could be chance
+            if F["imu"] < 1.0 and F["radar"] < 2.0:
+                verdict = "the radar hardly tilted up/down here"
+            elif F["r"] < -r_min:
+                verdict = ("!! the IMU reports the OPPOSITE tilt to what the floor shows - up/down tilt is "
+                           "applied backwards: fix R_IMU_FROM_RADAR (check_rotation.py --mounting)")
+            elif F["r"] > r_min and F["slope"] > 0.4:
+                verdict = ("up/down rotation is compensated" if mode == "imu" else
+                           f"!! the IMU's tilt matches the floor but is NOT used (tilt '{mode}') - "
+                           f"set TILT_MODE = \"imu\" to compensate up/down rotation")
+            else:
+                verdict = ("inconclusive: the floor's tilt doesn't follow the IMU either way (floor too noisy "
+                           "or rarely visible here - or the IMU doesn't move with the radar)")
+            print(f"up/down check (floor in {F['n']} frames): radar tilt from the floor +-{F['radar']:.1f} deg, "
+                  f"from the IMU +-{F['imu']:.1f} deg, agreement {F['r']:+.2f} (slope {F['slope']:+.2f}); "
+                  f"floor tilt left after compensation +-{F['after']:.1f} deg -> {verdict}")
 
     # ---- STEP 5: compensate every point (vectorised: fill arrays, assign once) ----
     n = len(pts)

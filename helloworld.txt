@@ -69,7 +69,7 @@ Moving radar, with obstacles
  32. 2 people moving side to side (4m, 8m)
 
 Field (33–48)
-Still radar, no obstacles
+Still radar
  33. Stationary person
  34. Person moving forward and back (8m, 0°)
  35. Person moving side to side, 2m
@@ -78,7 +78,7 @@ Still radar, no obstacles
  38. 2 stationary people
  39. 2 people moving forward and back (8m, ±45°)
  40. 2 people moving side to side (4m, 8m)
-Moving radar, no obstacles
+Moving radar
  41. Stationary person
  42. Person moving forward and back (8m, 0°)
  43. Person moving side to side, 2m
