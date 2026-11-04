@@ -79,7 +79,7 @@ C26R02,26,2,room,moving_radar,obstacles,"Person moving forward and back (8m, 0°
 C26R03,26,3,room,moving_radar,obstacles,"Person moving forward and back (8m, 0°)",30,complete,C26R03_10252026,0
 C27R01,27,1,room,moving_radar,obstacles,"Person moving side to side, 2m",30,complete,C27R01_10292026,0
 C27R02,27,2,room,moving_radar,obstacles,"Person moving side to side, 2m",30,complete,C27R02_10292026,0
-C27R03,27,3,room,moving_radar,obstacles,"Person moving side to side, 2m",30,pending,,0
+C27R03,27,3,room,moving_radar,obstacles,"Person moving side to side, 2m",30,failed,,2
 C28R01,28,1,room,moving_radar,obstacles,"Person moving side to side, 4m",30,complete,C28R01_10252026,0
 C28R02,28,2,room,moving_radar,obstacles,"Person moving side to side, 4m",30,complete,C28R02_10252026,0
 C28R03,28,3,room,moving_radar,obstacles,"Person moving side to side, 4m",30,complete,C28R03_10252026,0
@@ -143,24 +143,24 @@ C47R03,47,3,field,moving_radar,no_obstacles,"2 people moving forward and back (8
 C48R01,48,1,field,moving_radar,no_obstacles,"2 people moving side to side (4m, 8m)",30,pending,,0
 C48R02,48,2,field,moving_radar,no_obstacles,"2 people moving side to side (4m, 8m)",30,pending,,0
 C48R03,48,3,field,moving_radar,no_obstacles,"2 people moving side to side (4m, 8m)",30,pending,,0
-C49R01,49,1,building,still_radar,building,Moving person behind building,30,pending,,0
-C49R02,49,2,building,still_radar,building,Moving person behind building,30,pending,,0
-C49R03,49,3,building,still_radar,building,Moving person behind building,30,pending,,0
-C50R01,50,1,building,still_radar,building,Person turning building corner (into radar),30,pending,,0
-C50R02,50,2,building,still_radar,building,Person turning building corner (into radar),30,pending,,0
-C50R03,50,3,building,still_radar,building,Person turning building corner (into radar),30,pending,,0
-C51R01,51,1,building,still_radar,building,Person turning building corner (away from radar),30,pending,,0
-C51R02,51,2,building,still_radar,building,Person turning building corner (away from radar),30,pending,,0
-C51R03,51,3,building,still_radar,building,Person turning building corner (away from radar),30,pending,,0
-C52R01,52,1,building,moving_radar,building,Moving person behind building,30,pending,,0
-C52R02,52,2,building,moving_radar,building,Moving person behind building,30,pending,,0
-C52R03,52,3,building,moving_radar,building,Moving person behind building,30,pending,,0
-C53R01,53,1,building,moving_radar,building,Person turning building corner (into radar),30,pending,,0
-C53R02,53,2,building,moving_radar,building,Person turning building corner (into radar),30,pending,,0
-C53R03,53,3,building,moving_radar,building,Person turning building corner (into radar),30,pending,,0
-C54R01,54,1,building,moving_radar,building,Person turning building corner (away from radar),30,pending,,0
-C54R02,54,2,building,moving_radar,building,Person turning building corner (away from radar),30,pending,,0
-C54R03,54,3,building,moving_radar,building,Person turning building corner (away from radar),30,pending,,0
+C49R01,49,1,building,still_radar,building,Moving person behind building,30,complete,C49R01_11032026,0
+C49R02,49,2,building,still_radar,building,Moving person behind building,30,complete,C49R02_11032026,0
+C49R03,49,3,building,still_radar,building,Moving person behind building,30,complete,C49R03_11032026,0
+C50R01,50,1,building,still_radar,building,Person turning building corner (into radar),30,complete,C50R01_11032026,0
+C50R02,50,2,building,still_radar,building,Person turning building corner (into radar),30,complete,C50R02_11032026,0
+C50R03,50,3,building,still_radar,building,Person turning building corner (into radar),30,complete,C50R03_11032026,0
+C51R01,51,1,building,still_radar,building,Person turning building corner (away from radar),30,complete,C51R01_11032026,0
+C51R02,51,2,building,still_radar,building,Person turning building corner (away from radar),30,complete,C51R02_11032026,0
+C51R03,51,3,building,still_radar,building,Person turning building corner (away from radar),30,complete,C51R03_11032026,0
+C52R01,52,1,building,moving_radar,building,Moving person behind building,30,complete,C52R01_11032026,0
+C52R02,52,2,building,moving_radar,building,Moving person behind building,30,complete,C52R02_11032026,0
+C52R03,52,3,building,moving_radar,building,Moving person behind building,30,complete,C52R03_11032026,0
+C53R01,53,1,building,moving_radar,building,Person turning building corner (into radar),30,complete,C53R01_11032026,0
+C53R02,53,2,building,moving_radar,building,Person turning building corner (into radar),30,complete,C53R02_11032026,0
+C53R03,53,3,building,moving_radar,building,Person turning building corner (into radar),30,complete,C53R03_11032026,0
+C54R01,54,1,building,moving_radar,building,Person turning building corner (away from radar),30,complete,C54R01_11032026,1
+C54R02,54,2,building,moving_radar,building,Person turning building corner (away from radar),30,complete,C54R02_11032026,0
+C54R03,54,3,building,moving_radar,building,Person turning building corner (away from radar),30,complete,C54R03_11032026,0
 C55R01,55,1,trees,still_radar,trees,Moving person behind trees,30,pending,,0
 C55R02,55,2,trees,still_radar,trees,Moving person behind trees,30,pending,,0
 C55R03,55,3,trees,still_radar,trees,Moving person behind trees,30,pending,,0

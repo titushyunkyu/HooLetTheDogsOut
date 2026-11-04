@@ -1,0 +1,11 @@
+SESSION: /home/pi/HooLetTheDogsOut/campaign_data/C50R01_11032026
+DASHBOARD: http://127.0.0.1:5000 or http://<PI-IP>:5000
+Stop with Ctrl+C, or wait for capture duration.
+Radar configured (32 commands).
+Radar streaming on /dev/ttyUSB1
+Radar frames=100, points=633, bad=0, gaps=0
+Radar frames=200, points=8376, bad=0, gaps=0
+RADAR DONE: frames=274, points=9262, bad=0, gaps=0
+IMU saved 229 samples to /home/pi/HooLetTheDogsOut/campaign_data/C50R01_11032026/imu.csv
+Session directory: /home/pi/HooLetTheDogsOut/campaign_data/C50R01_11032026
+Open points.csv, frames.csv, imu.csv (if enabled), frames.bin.

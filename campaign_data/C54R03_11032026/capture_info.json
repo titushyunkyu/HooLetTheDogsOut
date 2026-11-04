@@ -1,0 +1,30 @@
+{
+  "test_id": "C54R03",
+  "folder": "C54R03_11032026",
+  "trial": {
+    "case": 54,
+    "environment": "building",
+    "radar_motion": "moving_radar",
+    "obstacle_condition": "building",
+    "scenario": "building_corner_away",
+    "title": "Person turning building corner (away from radar)",
+    "procedure": "Person goes around the corner out of radar view",
+    "run": 3,
+    "id": "C54R03",
+    "duration_seconds": 30
+  },
+  "duration_seconds_used": 15,
+  "started_utc": "2026-11-04T03:07:02+00:00",
+  "operator_notes": "",
+  "computer": "Jimmy",
+  "python_executable": "/home/pi/HooLetTheDogsOut/.venv/bin/python",
+  "git_revision": "47bd052",
+  "acquisition_app": "/home/pi/HooLetTheDogsOut/pi_radar_imu_live.py",
+  "acquisition_app_sha256": "1353530aaae46ee324d4ce172ce3fe05e56fceaa44dca8e5775e4a727aa06ceb",
+  "cli_port": "/dev/ttyUSB0",
+  "data_port": "/dev/ttyUSB1",
+  "config_file": "config04_AOP_8m.cfg",
+  "config_sha256": "a102cd1d3e8a5b07009ccf78a59107d784675067a5aa080226674b8585afe0c5",
+  "imu_hz_requested": 10.0,
+  "timestamp_note": "Radar and IMU receipt timestamps use the host clock; not hardware synchronized"
+}
