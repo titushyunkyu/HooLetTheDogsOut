@@ -151,3 +151,14 @@ current configuration:
     - Dynamic range CFAR threshold: 4.5
     - Frame period: 55ms
     - Approximate range: 10 m
+
+Compensated Live Dashboard:
+note: switch sessions test name each run
+./.venv/bin/python pi_radar_imu_live.py \
+  --cli /dev/ttyUSB0 \
+  --data /dev/ttyUSB1 \
+  --cfg ./config04_AOP_8m.cfg \
+  --out sessions/doppler_test01 \
+  --duration 0 \
+  --imu \
+  --imu-hz 25
