@@ -1,0 +1,4 @@
+# Additional dependency set for the experimental tracker; use with your existing Pi venv.
+numpy>=1.24
+scipy>=1.10
+# Existing project also needs: pyserial, pandas, adafruit-blinka, adafruit-circuitpython-bno08x

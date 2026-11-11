@@ -1,0 +1,183 @@
+"""Fail-closed, real-time binary alert policy for the leash radar prototype.
+
+This module DOES NOT control GPIO or a haptic driver. It produces a stable
+``alert_active`` level and a one-update ``alert_triggered`` rising-edge event.
+An eventual motor interface should respond to alert_triggered with a finite
+pulse rather than hold a motor on for as long as alert_active is True.
+
+Default thresholds are intentionally conservative STARTING VALUES, not
+validated false-positive/false-negative rates or a 300 ms latency guarantee.
+"""
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
+import math
+
+
+@dataclass(frozen=True)
+class AlertSettings:
+    # Alert zone is in the moving radar's LOCAL coordinate frame.
+    min_range_m: float = 0.70
+    max_range_m: float = 8.0
+    min_forward_m: float = 0.50
+    max_abs_lateral_m: float = 3.0
+    # Require evidence from several radar frames, not a one-frame noise burst.
+    min_pooled_points: int = 6
+    min_current_points: int = 2
+    min_supporting_frames: int = 3
+    min_track_hits: int = 4
+    min_track_age_s: float = 0.16
+    moving_votes: int = 2
+    vote_window_s: float = 0.25
+    min_consecutive_good_frames: int = 3
+    clear_hold_s: float = 0.15
+    retrigger_cooldown_s: float = 0.80
+    # Fail closed if the processing thread stalls or lags behind the capture.
+    stale_timeout_s: float = 0.30
+    max_capture_to_process_s: float = 0.25
+
+
+class AlertDecisionEngine:
+    """Frame-synchronous object-presence and independently-moving-alert decision.
+
+    ``object_detected`` means a persistent point cluster is in the alert zone;
+    it does not imply independent motion or identify a dog. ``alert_triggered``
+    is emitted only on the transition to a verified moving-object alert.
+    """
+
+    def __init__(self, settings: AlertSettings | None = None):
+        self.cfg = settings or AlertSettings()
+        self.last_t = None
+        self.last_frame = None
+        self.good_streak = 0
+        self.votes = {}
+        self.active = False
+        self.last_on_t = float('-inf')
+        self.last_verified_t = None
+        self.trigger_count = 0
+        self.latest = self._result(0.0, None, False, False, 'STARTING', 'Waiting for radar', [], 0.0)
+
+    def _in_zone(self, tr):
+        try:
+            r = float(tr['distance_m'])
+            x = float(tr['lateral_m'])
+            y = float(tr['forward_m'])
+            return (math.isfinite(r) and math.isfinite(x) and math.isfinite(y)
+                    and self.cfg.min_range_m <= r <= self.cfg.max_range_m
+                    and y >= self.cfg.min_forward_m
+                    and abs(x) <= self.cfg.max_abs_lateral_m)
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    def _supported(self, tr):
+        c = self.cfg
+        return (bool(tr.get('confirmed'))
+                and int(tr.get('points', 0)) >= c.min_pooled_points
+                and int(tr.get('current_points', 0)) >= c.min_current_points
+                and int(tr.get('supporting_frames', 0)) >= c.min_supporting_frames
+                and int(tr.get('hits', 0)) >= c.min_track_hits
+                and float(tr.get('age_s', 0)) >= c.min_track_age_s
+                and float(tr.get('measurement_age_s', 99)) <= 0.15)
+
+    def _result(self, t, fnum, presence, triggered, state, reason, ids, lag):
+        return dict(frame_num=fnum, host_monotonic_s=round(float(t), 6),
+                    object_detected=bool(presence),
+                    alert_active=bool(self.active), alert_triggered=bool(triggered),
+                    alert_signal=int(self.active),
+                    event=('ON' if triggered else None), state=state, reason=reason,
+                    moving_track_ids=[int(v) for v in ids],
+                    good_quality_frames=self.good_streak,
+                    capture_to_process_ms=round(float(lag)*1000, 1),
+                    total_alert_events=self.trigger_count)
+
+    def update(self, t: float, frame_num: int, result: dict, *,
+               imu_pose_available: bool, capture_to_process_s: float = 0.0):
+        t = float(t)
+        c = self.cfg
+        src = result.get('quality', 'none')
+        bench = src == 'stationary_assumption'
+        timely = (math.isfinite(capture_to_process_s) and
+                  0 <= capture_to_process_s <= c.max_capture_to_process_s)
+        fresh = (self.last_t is None or
+                 (0 < t - self.last_t <= c.stale_timeout_s))
+        sequential = self.last_frame is None or frame_num > self.last_frame
+        valid_motion = ((src in ('radar', 'still') and imu_pose_available) or bench)
+        good = valid_motion and timely and fresh and sequential
+        self.good_streak = self.good_streak + 1 if good else 0
+        self.last_t, self.last_frame = t, frame_num
+        tracks = result.get('tracks') or []
+        in_zone = [tr for tr in tracks if self._in_zone(tr)]
+        presence = any(self._supported(tr) for tr in in_zone)
+        eligible = [tr for tr in in_zone if self._supported(tr) and
+                    tr.get('status') == 'moving'] if good and \
+                   self.good_streak >= c.min_consecutive_good_frames else []
+        next_votes = {}
+        for tr in eligible:
+            tid = int(tr['id'])
+            history = self.votes.get(tid, deque())
+            history.append(t)
+            while history and t - history[0] > c.vote_window_s:
+                history.popleft()
+            next_votes[tid] = history
+        # One missed/nonmoving update clears the votes: *consecutive* evidence.
+        self.votes = next_votes
+        verified = sorted(tid for tid, votes in self.votes.items()
+                          if len(votes) >= c.moving_votes)
+        event = None
+        triggered = False
+        if not good:
+            if self.active:
+                event = 'OFF'
+            self.active = False
+            self.last_verified_t = None
+            self.votes.clear()
+        elif verified:
+            self.last_verified_t = t
+            if not self.active and t - self.last_on_t >= c.retrigger_cooldown_s:
+                self.active = True
+                self.last_on_t = t
+                self.trigger_count += 1
+                triggered = True
+                event = 'ON'
+        elif self.active and (self.last_verified_t is None or
+                              t - self.last_verified_t >= c.clear_hold_s):
+            self.active = False
+            event = 'OFF'
+        if not good:
+            state, reason = ('UNVERIFIED',
+                             'No fresh synchronized IMU + reliable ego fit, or delayed radar processing')
+        elif self.active:
+            state, reason = 'ALERT', 'Persistent independently-moving track in forward zone'
+        elif verified:
+            state, reason = 'COOLDOWN', 'Recent alert; waiting to rearm'
+        elif presence:
+            state, reason = 'OBJECT_ONLY', 'Confirmed cluster; independent motion not sufficiently verified'
+        else:
+            state, reason = 'CLEAR', 'No confirmed supported object in forward zone'
+        decision = self._result(t, frame_num, presence, triggered, state, reason, verified,
+                                capture_to_process_s)
+        decision['event'] = event
+        decision['motion_quality_ok'] = good
+        decision['moving_evidence_track_ids'] = [int(tr['id']) for tr in eligible]
+        self.latest = decision
+        return decision
+
+    def expire(self, now: float):
+        """Watchdog: clear a stale decision even if the radar thread stops calling update()."""
+        if self.last_t is None or now - self.last_t <= self.cfg.stale_timeout_s:
+            return None
+        if self.latest.get('state') == 'STALE':
+            return None
+        was_active = self.active
+        self.active = False
+        self.votes.clear()
+        self.good_streak = 0
+        self.last_verified_t = None
+        d = self._result(now, self.last_frame, False, False, 'STALE',
+                         'Radar frames stopped or processing stalled', [], 0.0)
+        d['event'] = 'OFF' if was_active else None
+        d['motion_quality_ok'] = False
+        d['moving_evidence_track_ids'] = []
+        self.latest = d
+        return d
