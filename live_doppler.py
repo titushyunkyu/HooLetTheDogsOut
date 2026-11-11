@@ -1,4 +1,4 @@
-"""Live Doppler graphs for the Pi dashboard: raw radar Doppler and ego-compensated Doppler.
+"""Live algorithm view for the Pi dashboard: top-down X/Y of the ego-compensated points.
 
 This is a LIVE (causal) version of test_compensate/compensate.py. It reuses that file's
 per-frame radar fit (robust_fit) and its settings (mounting rotation, still detection,
@@ -167,7 +167,8 @@ class LiveDoppler:
                 v, src = np.zeros(3), 'none'
 
         dc = C.wrap_doppler(d + U @ v) if len(d) else d
-        comp = [[round(float(x), 3), int(abs(x) < self.static_thr)] for x in dc]
+        comp = [[round(float(P[i, 0]), 3), round(float(P[i, 1]), 3), round(float(x), 3),
+                 int(abs(x) < self.static_thr)] for i, x in enumerate(dc)]
         ms = (time.perf_counter() - start) * 1000
         self._add(t, raw, comp, [round(float(x), 3) for x in v], src, ms)
         return [f'{t:.6f}', fnum, src, still, *[f'{x:.4f}' for x in v],
@@ -200,52 +201,45 @@ def handle_api(path, live):
 
 
 PANEL_HTML = r'''
-<h2 style="margin:22px 0 4px;font-size:20px">Live Doppler · algorithm</h2>
-<p style="margin:0 0 10px">Last 10 s. Static objects should sit on 0 in the compensated graph;
-movers keep their own speed. <span id="dopStatus">Waiting...</span></p>
-<div class="plots">
-<div class="panel"><h3>Raw radar Doppler</h3><canvas id="dopRaw" width="560" height="380"></canvas></div>
-<div class="panel"><h3>Ego-compensated Doppler</h3><canvas id="dopComp" width="560" height="380"></canvas></div>
-</div>
-<footer style="margin-top:8px">Compensated colours: grey = static (within ±<span id="dopThr">—</span> m/s),
-blue/red = moving toward/away. Strip under the right graph = where the radar velocity came from:
-<b style="color:#5fd38d">still</b> (IMU) · <b style="color:#5aa9ff">radar</b> fit ·
-<b style="color:#f2b84b">held</b> last fit · <b style="color:#ef6b6b">none</b>.</footer>
+<h2 style="margin:22px 0 4px;font-size:20px">Live algorithm · top-down X / Y</h2>
+<p style="margin:0 0 10px"><span id="dopStatus">Waiting...</span></p>
+<div class="plots"><div class="panel" style="grid-column:1/-1;max-width:760px;justify-self:center;width:100%">
+<h3>Ego-compensated points · last 0.5 s</h3><canvas id="algXY" width="700" height="560"></canvas></div></div>
+<footer style="margin-top:8px">Same view as the top-down plot above, after removing the radar's own motion.
+Grey = static (within ±<span id="dopThr">—</span> m/s). Blue/red = really moving toward/away, bigger dot = faster.
+Older frames fade out.</footer>
 '''
 
 PANEL_JS = r'''<script>
 (function(){
-const WIN=10, VMAX=4, SRC={still:'#5fd38d',radar:'#5aa9ff',held:'#f2b84b',none:'#ef6b6b',off:'#55606b'};
+const AMIN=-5,AMAX=5,BMIN=0,BMAX=8,KEEP=0.5,SRC={still:'still (IMU)',radar:'radar fit',held:'held last fit',none:'none',off:'off'};
 let seq=0, buf=[];
-function col(v){v=Math.max(-3,Math.min(3,v));
- if(v<0){let t=(v+3)/3;return `rgb(${Math.round(60+180*t)},${Math.round(141+100*t)},${Math.round(255-15*t)})`;}
- let t=v/3;return `rgb(${Math.round(240-4*t)},${Math.round(241-131*t)},${Math.round(240-143*t)})`;}
-function axes(c,strip){const ctx=c.getContext('2d'),w=c.width,h=c.height,L=50,R=14,T=14,B=strip?52:36;
- ctx.fillStyle='#19232e';ctx.fillRect(0,0,w,h);ctx.font='12px system-ui';
- const px=s=>L+(s+WIN)/WIN*(w-L-R), py=v=>T+(VMAX-v)/(2*VMAX)*(h-T-B);
- for(let s=-WIN;s<=0;s+=2){ctx.strokeStyle='#2e3a46';ctx.beginPath();ctx.moveTo(px(s),T);ctx.lineTo(px(s),h-B);ctx.stroke();
-  ctx.fillStyle='#c5d0dd';ctx.fillText(s+'s',px(s)-10,h-B+16);}
- for(let v=-VMAX;v<=VMAX;v+=2){ctx.strokeStyle=v===0?'#7d8b99':'#2e3a46';ctx.beginPath();ctx.moveTo(L,py(v));ctx.lineTo(w-R,py(v));ctx.stroke();
-  ctx.fillStyle='#c5d0dd';ctx.fillText(v.toFixed(0),L-24,py(v)+4);}
- ctx.save();ctx.translate(13,h/2+30);ctx.rotate(-Math.PI/2);ctx.fillText('Doppler (m/s)',0,0);ctx.restore();
- return {ctx,px,py,w,h,L,R,B};}
-function dot(g,x,y,c){if(y<-VMAX||y>VMAX)return;g.ctx.fillStyle=c;g.ctx.fillRect(g.px(x)-1.6,g.py(y)-1.6,3.2,3.2);}
-function draw(){if(!buf.length){axes(document.getElementById('dopRaw'));axes(document.getElementById('dopComp'),true);return;}
- const now=buf[buf.length-1].t, a=axes(document.getElementById('dopRaw')), b=axes(document.getElementById('dopComp'),true);
- for(const e of buf){const s=e.t-now;if(s<-WIN)continue;
-  for(const d of e.raw)dot(a,s,d,col(d));
-  for(const [d,st] of e.comp)dot(b,s,d,st?'#7f8a95':col(d));
-  b.ctx.fillStyle=SRC[e.src]||'#55606b';b.ctx.fillRect(b.px(s)-2,b.h-b.B+24,4,10);}}
+function col(v,a){v=Math.max(-3,Math.min(3,v));let r,g,b;
+ if(v<0){let t=(v+3)/3;r=60+180*t;g=141+100*t;b=255-15*t;}else{let t=v/3;r=240-4*t;g=241-131*t;b=240-143*t;}
+ return `rgba(${r|0},${g|0},${b|0},${a})`;}
+function draw(){const c=document.getElementById('algXY'),ctx=c.getContext('2d'),w=c.width,h=c.height,L=60,R=18,T=20,B=44;
+ const px=x=>L+(x-AMIN)/(AMAX-AMIN)*(w-L-R), py=y=>h-B-(y-BMIN)/(BMAX-BMIN)*(h-T-B);
+ ctx.fillStyle='#19232e';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#3c4a57';ctx.font='12px system-ui';ctx.fillStyle='#c5d0dd';
+ for(let i=0;i<=5;i++){let a=AMIN+i*(AMAX-AMIN)/5,b=BMIN+i*(BMAX-BMIN)/5;ctx.beginPath();ctx.moveTo(px(a),T);ctx.lineTo(px(a),h-B);
+  ctx.moveTo(L,py(b));ctx.lineTo(w-R,py(b));ctx.stroke();ctx.fillText(a.toFixed(1),px(a)-12,h-B+18);ctx.fillText(b.toFixed(1),14,py(b)+4);}
+ ctx.fillText('X (m)',w/2-14,h-8);ctx.fillText('Forward Y (m)',8,13);
+ ctx.fillStyle='#f0f3f5';ctx.beginPath();ctx.moveTo(px(0),py(0)-8);ctx.lineTo(px(0)-7,py(0)+1);ctx.lineTo(px(0)+7,py(0)+1);ctx.fill();
+ if(!buf.length)return;const now=buf[buf.length-1].t;
+ for(const e of buf){const age=now-e.t;if(age>KEEP)continue;const a=1-0.8*age/KEEP;
+  for(const [x,y,d,st] of e.comp){if(x<AMIN||x>AMAX||y<BMIN||y>BMAX)continue;
+   ctx.fillStyle=st?`rgba(127,138,149,${0.55*a})`:col(d,a);ctx.beginPath();
+   ctx.arc(px(x),py(y),st?2.2:3+Math.min(3,Math.abs(d)*1.5),0,2*Math.PI);ctx.fill();}}}
 async function poll(){try{
  const r=await fetch('/api/doppler?since='+seq,{cache:'no-store'});const d=await r.json();
  if(d.entries.length){seq=d.entries[d.entries.length-1].seq;buf=buf.concat(d.entries);
-  const now=buf[buf.length-1].t;buf=buf.filter(e=>e.t>now-WIN-0.5);}
+  const now=buf[buf.length-1].t;buf=buf.filter(e=>e.t>now-KEEP-0.2);}
  if(d.static_thr)document.getElementById('dopThr').textContent=d.static_thr.toFixed(2);
  const e=buf[buf.length-1];let txt='Algorithm: '+d.status;
- if(e&&e.v){txt+=` · radar speed ${Math.hypot(e.v[0],e.v[1]).toFixed(2)} m/s (${e.src}) · fit ${e.ms} ms`;}
+ if(e&&e.v){const m=e.comp.filter(p=>!p[3]).length;
+  txt+=` · radar speed ${Math.hypot(e.v[0],e.v[1]).toFixed(2)} m/s from ${SRC[e.src]||e.src} · moving points ${m}/${e.comp.length} · fit ${e.ms} ms`;}
  if(d.dropped)txt+=` · skipped ${d.dropped} frames (fit too slow)`;
  document.getElementById('dopStatus').textContent=txt;draw();
-}catch(err){document.getElementById('dopStatus').textContent='Doppler display error: '+err.message;}}
+}catch(err){document.getElementById('dopStatus').textContent='Display error: '+err.message;}}
 draw();poll();setInterval(poll,200);
 })();
 </script>'''
