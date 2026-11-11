@@ -1,3 +1,7 @@
 pyserial
 matplotlib
 plotly
+numpy
+scipy
+pandas
+plotlynumpy

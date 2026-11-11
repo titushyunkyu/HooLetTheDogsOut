@@ -1,6 +1,7 @@
 """Pi 5: TI 3D People Tracking point cloud + BNO085 I2C in one session.
 
-- Radar remains on its existing TI firmware; this script does NOT do ML or ego-motion compensation.
+- Radar remains on its existing TI firmware; no ML here. Live ego-motion compensation for the
+  Doppler graphs comes from live_doppler.py (off with --no-live-doppler).
 - Radar/IMU measurements use time.monotonic_ns() on the SAME Raspberry Pi.
 - Host-receipt timestamps are NOT sensor measurement timestamps (USB/I2C delays apply).
 - Depends on sibling dog_radar_point_logger_v2.py and radar_live_dashboard.py.
@@ -20,6 +21,9 @@ from pathlib import Path
 import serial
 from dog_radar_point_logger_v2 import decode_frame, packets_from_serial, send_configuration
 from radar_live_dashboard import SharedState, HTML
+import live_doppler
+
+LIVE = None  # live_doppler.LiveDoppler, set in main() unless --no-live-doppler
 
 
 def utc_now():
@@ -72,6 +76,8 @@ def imu_worker(output: Path, shared: SharedState, stop: threading.Event, rate_hz
                         continue
                     w.writerow([stamp, mono, *quat, *gyro, *accel])
                     count += 1
+                    if LIVE is not None:
+                        LIVE.imu_sample(mono, quat, gyro, accel)
                     shared.update(imu_samples=count, imu_status='reading',
                                   last_imu_quat=[round(v, 4) for v in quat],
                                   imu_last_monotonic_ns=mono)
@@ -112,6 +118,8 @@ def radar_worker(args, output: Path, shared: SharedState, stop: threading.Event)
                          'snr_ti_units', 'range_m', 'azimuth_rad',
                          'elevation_rad', 'session_label'])
             data.reset_input_buffer()
+            # Wake the radar's CLI before configuring (it can miss the first command after a replug).
+            cli.write(b"\n"); time.sleep(0.5); cli.reset_input_buffer()
             send_configuration(cli, Path(args.cfg))
             shared.update(running=True)
             print(f'Radar streaming on {args.data}', flush=True)
@@ -141,6 +149,8 @@ def radar_worker(args, output: Path, shared: SharedState, stop: threading.Event)
                 for index, values in enumerate(points):
                     pw.writerow([stamp, mono, fnum, index, *values, args.label])
                 shared.frame(fnum, points, bad, gaps)
+                if LIVE is not None:
+                    LIVE.radar_frame(mono, fnum, points)
                 if valid % 100 == 0:
                     ff.flush(); pf.flush(); raw.flush()
                     print(f'Radar frames={valid}, points={pts_total}, bad={bad}, gaps={gaps}', flush=True)
@@ -171,6 +181,7 @@ HTML_PLUS_IMU = HTML.replace(
     setInterval(updateImu,1000);updateImu();
     </script></body>'''
 )
+HTML_PLUS_IMU = live_doppler.add_to_html(HTML_PLUS_IMU)
 
 
 def handler_for(shared):
@@ -181,6 +192,9 @@ def handler_for(shared):
                 mime = 'text/html; charset=utf-8'
             elif self.path == '/api/latest':
                 content = json.dumps(shared.snapshot(), allow_nan=False).encode('utf-8')
+                mime = 'application/json'
+            elif self.path.startswith('/api/doppler'):
+                content = json.dumps(live_doppler.handle_api(self.path, LIVE)).encode('utf-8')
                 mime = 'application/json'
             else:
                 self.send_error(404)
@@ -208,6 +222,8 @@ def main():
     ap.add_argument('--imu-hz', type=float, default=25)
     ap.add_argument('--host', default='0.0.0.0')
     ap.add_argument('--port', type=int, default=5000)
+    ap.add_argument('--no-live-doppler', action='store_true',
+                    help='Skip the live ego-compensated Doppler graphs')
     args = ap.parse_args()
     if args.imu_hz <= 0 or args.duration < 0:
         ap.error('IMU rate must be positive; duration cannot be negative')
@@ -230,6 +246,10 @@ def main():
     shared.update(imu_status=('initializing' if args.imu else 'disabled'),
                   imu_samples=0, last_imu_quat=None)
     stop = threading.Event()
+    global LIVE
+    if not args.no_live_doppler:
+        LIVE = live_doppler.LiveDoppler(output)
+        threading.Thread(target=LIVE.run, args=(stop,), daemon=True).start()
     imu_thread = None
     if args.imu:
         imu_thread = threading.Thread(target=imu_worker,
