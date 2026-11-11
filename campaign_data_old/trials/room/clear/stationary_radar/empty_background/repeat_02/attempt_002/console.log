@@ -1,0 +1,14 @@
+SESSION: /home/pi/HooLetTheDogsOut/campaign_data/trials/room/clear/stationary_radar/empty_background/repeat_02/attempt_002/sensor_data
+DASHBOARD: http://127.0.0.1:5000 or http://<PI-IP>:5000
+Stop with Ctrl+C, or wait for capture duration.
+Radar configured (32 commands).
+Radar streaming on /dev/ttyUSB1
+Radar frames=100, points=48, bad=0, gaps=0
+Radar frames=200, points=78, bad=0, gaps=0
+Radar frames=300, points=117, bad=0, gaps=0
+Radar frames=400, points=154, bad=0, gaps=0
+Radar frames=500, points=186, bad=0, gaps=0
+RADAR DONE: frames=547, points=196, bad=0, gaps=0
+IMU saved 378 samples to /home/pi/HooLetTheDogsOut/campaign_data/trials/room/clear/stationary_radar/empty_background/repeat_02/attempt_002/sensor_data/imu.csv
+Session directory: /home/pi/HooLetTheDogsOut/campaign_data/trials/room/clear/stationary_radar/empty_background/repeat_02/attempt_002/sensor_data
+Open points.csv, frames.csv, imu.csv (if enabled), frames.bin.

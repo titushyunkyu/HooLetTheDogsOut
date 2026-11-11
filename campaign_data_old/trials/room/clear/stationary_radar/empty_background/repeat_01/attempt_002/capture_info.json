@@ -1,0 +1,28 @@
+{
+  "trial": {
+    "id": "RM-CLR-FIX-BG-R01",
+    "environment": "room",
+    "obstacle_condition": "clear",
+    "radar_motion": "stationary_radar",
+    "scenario": "empty_background",
+    "title": "Empty background (no people)",
+    "procedure": "No intended target; document moving leaves, doors, people outside the scene",
+    "repeat": 1,
+    "duration_seconds": 30,
+    "relative_dir": "trials/room/clear/stationary_radar/empty_background/repeat_01"
+  },
+  "attempt": "attempt_002",
+  "recording_relative_path": "sensor_data",
+  "started_utc": "2026-10-23T02:24:19+00:00",
+  "operator_notes": "empty rodman room",
+  "computer": "Jimmy",
+  "python_executable": "/home/pi/HooLetTheDogsOut/.venv/bin/python",
+  "git_revision": "6abdbd4",
+  "acquisition_app": "/home/pi/HooLetTheDogsOut/pi_radar_imu_live.py",
+  "acquisition_app_sha256": "1353530aaae46ee324d4ce172ce3fe05e56fceaa44dca8e5775e4a727aa06ceb",
+  "cli_port": "/dev/ttyUSB0",
+  "data_port": "/dev/ttyUSB1",
+  "config_sha256": "dd73d28bcf3fc62bf0607037090d6e792465d49c129ae0ad2ffc5130a642bcd8",
+  "imu_hz_requested": 10.0,
+  "timestamp_note": "Radar and IMU receipt timestamps use the host clock; not hardware synchronized"
+}

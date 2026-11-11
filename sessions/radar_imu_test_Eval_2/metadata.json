@@ -1,0 +1,10 @@
+{
+  "host_start_utc": "2026-10-16T14:10:10.375900+00:00",
+  "cli_port": "/dev/ttyUSB0",
+  "data_port": "/dev/ttyUSB1",
+  "imu_enabled": true,
+  "imu_transport": "BNO085 I2C",
+  "imu_requested_hz": 25.0,
+  "timestamp_clock": "time.monotonic_ns on same Pi; receipt/read times only",
+  "coordinate_note": "XYZ in radar frame; no IMU fusion or ego-motion correction"
+}

@@ -1,0 +1,2 @@
+# HooLetTheDogsOut field study raw sensor data (back up separately)
+campaign_data/
