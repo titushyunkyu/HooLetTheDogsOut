@@ -1,0 +1,174 @@
+"""Run live ego compensation, independent object tracker, and binary alert policy.
+
+The serial acquisition and BNO085 logging remain independent workers; any
+tracker or alert work happens in the existing processing thread. Hardware output
+is deliberately NOT connected: subscribe later to ON/OFF events or the boolean
+alert_triggered rising edge when the haptic driver has been wired and tested.
+"""
+import csv
+import threading
+import time
+from collections import deque
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+from scipy.spatial.transform import Rotation, Slerp
+
+import live_doppler as original
+from object_tracker import WorldObjectTracker
+from alert_logic import AlertDecisionEngine, AlertSettings
+
+add_to_html = original.add_to_html
+handle_api = original.handle_api
+
+
+class TrackingLiveDoppler(original.LiveDoppler):
+    def __init__(self, output: Path, shared, assume_stationary=False,
+                 tracker_settings=None, alert_settings=None, on_alert_event=None):
+        super().__init__(output)
+        self.shared = shared
+        self.tracker = WorldObjectTracker(tracker_settings, assume_stationary=assume_stationary)
+        self.alert = AlertDecisionEngine(alert_settings)
+        self.alert_lock = threading.Lock()
+        self.on_alert_event = on_alert_event  # None for this release: NO actual motor drive.
+        self.imu_history = deque(maxlen=100)
+        self.imu_lock = threading.Lock()
+        self.track_file = self.alert_file = self.events_file = None
+        self.track_log = self.alert_log = self.events_log = None
+        self.track_frame_count = 0
+        self.shared.update(alert_decision=self.alert.latest)
+
+    def imu_sample(self, mono_ns, quat, gyro, accel):
+        super().imu_sample(mono_ns, quat, gyro, accel)
+        with self.imu_lock:
+            self.imu_history.append((mono_ns / 1e9, tuple(quat)))
+
+    def _orientation_at(self, t):
+        with self.imu_lock:
+            recent = list(self.imu_history)
+        if not recent:
+            return None
+        times = np.asarray([p[0] for p in recent])
+        i = int(np.searchsorted(times, t))
+        if 0 < i < len(recent) and times[i] - times[i-1] < 0.15:
+            a, b = recent[i-1], recent[i]
+            if max(t-a[0], b[0]-t) <= 0.15:
+                qa, qb = np.asarray(a[1]), np.asarray(b[1])
+                if abs(np.linalg.norm(qa)-1) < 0.1 and abs(np.linalg.norm(qb)-1) < 0.1:
+                    try:
+                        r = Rotation.from_quat([qa, qb])
+                        return Slerp([a[0], b[0]], r)([t]).as_quat()[0]
+                    except ValueError:
+                        pass
+        nearest = min(recent, key=lambda item: abs(item[0]-t))
+        if abs(nearest[0]-t) <= 0.12:
+            return nearest[1]
+        return None
+
+    def _publish(self, decision):
+        """Called only while self.alert_lock is held, in either worker or watchdog."""
+        self.shared.update(alert_decision=decision)
+        if self.alert_log is not None:
+            self.alert_log.writerow([decision['host_monotonic_s'], decision['frame_num'],
+                                    int(decision['object_detected']), int(decision['alert_active']),
+                                    int(decision['alert_triggered']), decision['state'],
+                                    decision['reason'], decision['event'] or '',
+                                    ';'.join(map(str, decision['moving_track_ids'])),
+                                    decision['good_quality_frames'],
+                                    decision['capture_to_process_ms']])
+        if decision['event'] is not None:
+            stamp = datetime.now(timezone.utc).isoformat()
+            if self.events_log is not None:
+                self.events_log.writerow([stamp, decision['host_monotonic_s'],
+                                         decision['frame_num'], decision['event'],
+                                         decision['reason'],
+                                         ';'.join(map(str, decision['moving_track_ids']))])
+                self.events_file.flush()
+            print(f"ALERT {decision['event']}: {decision['reason']}", flush=True)
+            if self.on_alert_event is not None:
+                try:
+                    self.on_alert_event(dict(decision))
+                except Exception as exc:
+                    print(f'ALERT SINK FAILED: {exc!r}', flush=True)
+
+    def process(self, t, fnum, pts):
+        # Causal radar ego estimate from the existing project: no changes to the fit.
+        row = super().process(t, fnum, pts)
+        with self.lock:
+            latest = self.entries[-1] if self.entries else None
+        if latest is None:
+            return row
+        src, v = latest['src'], latest['v']
+        quat = self._orientation_at(t)
+        tracks = self.tracker.update(
+            t, fnum, pts, quat=quat, ego_velocity=v,
+            ego_source=src if self.C is not None and v is not None else 'none')
+        tracks['doppler_status'] = src
+        tracks['imu_pose_available'] = quat is not None
+        # A matched point is always from THIS tracker frame, not from the
+        # asynchronously-updated raw radar /api/latest 'points' value.
+        tracks['frame_points'] = [[round(float(v), 3) for v in p[:5]] for p in pts]
+        self.shared.update(object_tracking=tracks)
+        lag = max(0.0, time.monotonic() - t)
+        with self.alert_lock:
+            d = self.alert.update(t, fnum, tracks,
+                                  imu_pose_available=quat is not None,
+                                  capture_to_process_s=lag)
+            self._publish(d)
+        if self.track_log is not None:
+            for tr in tracks['tracks']:
+                self.track_log.writerow([
+                    f'{t:.6f}', fnum, tr['id'], tr['status'], tr['confirmed'],
+                    tr['lateral_m'], tr['forward_m'], tr['distance_m'],
+                    tr['x_m'], tr['y_m'], tr['z_m'], tr['speed_m_s'],
+                    tr['radial_m_s'], tr['points'], tr['current_points'],
+                    tr['supporting_frames'], tr['hits'], src, int(quat is not None),
+                    ';'.join(map(str, tr.get('current_point_indices', [])))])
+            self.track_frame_count += 1
+            if self.track_frame_count % 40 == 0:
+                self.track_file.flush()
+                if self.alert_file:
+                    self.alert_file.flush()
+        return row
+
+    def watchdog(self, now=None):
+        """Call in BOTH dashboard and headless main loops to clear stale alerts."""
+        with self.alert_lock:
+            decision = self.alert.expire(time.monotonic() if now is None else now)
+            if decision is not None:
+                self._publish(decision)
+
+    def run(self, stop):
+        try:
+            with (self.output / 'object_tracks.csv').open('w', newline='', encoding='utf-8') as tf, \
+                 (self.output / 'alert_decisions.csv').open('w', newline='', encoding='utf-8') as af, \
+                 (self.output / 'alert_events.csv').open('w', newline='', encoding='utf-8') as ef:
+                self.track_file, self.alert_file, self.events_file = tf, af, ef
+                self.track_log, self.alert_log, self.events_log = csv.writer(tf), csv.writer(af), csv.writer(ef)
+                self.track_log.writerow([
+                    'host_monotonic_s','frame_num','object_id','status','confirmed',
+                    'lateral_m','forward_m','distance_m','world_x_m','world_y_m',
+                    'world_z_m','speed_m_s','radial_m_s','pooled_points','current_points',
+                    'supporting_frames','track_hits','ego_source','imu_pose_available',
+                    'current_point_indices'])
+                self.alert_log.writerow([
+                    'host_monotonic_s','frame_num','object_detected','alert_active',
+                    'alert_triggered','state','reason','event','moving_track_ids',
+                    'good_quality_frames','capture_to_process_ms'])
+                self.events_log.writerow([
+                    'host_time_utc','host_monotonic_s','frame_num','event','reason','moving_track_ids'])
+                super().run(stop)
+                # Force output low on shutdown. Publish while files still open.
+                with self.alert_lock:
+                    if self.alert.last_t is not None:
+                        d = self.alert.expire(self.alert.last_t + self.alert.cfg.stale_timeout_s + 0.001)
+                        if d:
+                            self._publish(d)
+                    # Prevent the watchdog from writing to files while they close.
+                    self.alert_log = self.events_log = None
+                    self.alert_file = self.events_file = None
+        finally:
+            with self.alert_lock:
+                self.track_log = self.alert_log = self.events_log = None
+                self.track_file = self.alert_file = self.events_file = None
