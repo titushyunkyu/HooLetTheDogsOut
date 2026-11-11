@@ -1,0 +1,15 @@
+{
+  "host_start_utc": "2026-11-11T15:04:42.415186+00:00",
+  "cli_port": "/dev/ttyUSB0",
+  "data_port": "/dev/ttyUSB1",
+  "imu_enabled": true,
+  "imu_transport": "BNO085 I2C",
+  "imu_requested_hz": 25.0,
+  "timestamp_clock": "time.monotonic_ns on same Pi; receipt/read times only",
+  "coordinate_note": "Raw XYZ in radar frame; separate experimental object tracker with IMU/ego estimates",
+  "tracking_assume_stationary": false,
+  "binary_alert_enabled": true,
+  "haptic_hardware_connected": false,
+  "alert_lateral_m": 3.0,
+  "alert_moving_votes": 2
+}
