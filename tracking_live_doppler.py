@@ -6,6 +6,9 @@ is deliberately NOT connected: subscribe later to ON/OFF events or the boolean
 alert_triggered rising edge when the haptic driver has been wired and tested.
 """
 import csv
+import math
+import queue
+import sys
 import threading
 import time
 from collections import deque
@@ -22,6 +25,37 @@ from alert_logic import AlertDecisionEngine, AlertSettings
 
 add_to_html = original.add_to_html
 handle_api = original.handle_api
+
+
+def select_final_object_points(raw_points, compensated_records, tracks):
+    """Return ONLY same-frame points owned by fresh confirmed tracks.
+
+    This is a visualization filter, not an extra detection or alert algorithm.
+    Indexes must come from the original radar frame, preserved by the
+    post-compensated mover adapter and tracker.
+    """
+    comp_by_index = {r['point_index']: r['doppler_comp_m_s'] for r in compensated_records
+                     if r.get('is_mover')}
+    accepted = []
+    owned = set()
+    for tr in tracks:
+        if not tr.get('confirmed') or tr.get('status') not in ('object', 'moving'):
+            continue
+        if float(tr.get('measurement_age_s', 99)) > 0.001:
+            continue
+        for idx in tr.get('current_point_indices', []):
+            if idx in owned or not isinstance(idx, int) or not (0 <= idx < len(raw_points)):
+                continue
+            if idx not in comp_by_index:
+                continue
+            if not all(math.isfinite(float(v)) for v in raw_points[idx][:3]):
+                continue
+            owned.add(idx)
+            accepted.append(dict(point_index=int(idx), track_id=int(tr['id']),
+                                 status=tr['status'],
+                                 xyz=[round(float(v), 3) for v in raw_points[idx][:3]],
+                                 compensated_doppler_m_s=round(float(comp_by_index[idx]), 3)))
+    return accepted
 
 
 class TrackingLiveDoppler(original.LiveDoppler):
@@ -144,6 +178,8 @@ class TrackingLiveDoppler(original.LiveDoppler):
         # A matched point is always from THIS tracker frame, not from the
         # asynchronously-updated raw radar /api/latest 'points' value.
         tracks['frame_points'] = [[round(float(v), 3) for v in p[:5]] for p in pts]
+        tracks['object_points'] = select_final_object_points(pts, movers.records, tracks['tracks'])
+        tracks['displayed_object_count'] = len({p['track_id'] for p in tracks['object_points']})
         self.shared.update(object_tracking=tracks)
         lag = max(0.0, time.monotonic() - t)
         with self.alert_lock:
@@ -178,7 +214,51 @@ class TrackingLiveDoppler(original.LiveDoppler):
             if decision is not None:
                 self._publish(decision)
 
+    def _run_without_recording(self, stop):
+        """Run the SAME causal LiveDoppler.process() with no filesystem writes.
+
+        The teammate-owned live_doppler.py writes live_ego.csv unconditionally.
+        Instead of modifying their algorithm or creating a temporary directory,
+        initialize its existing compensation dependencies here and invoke the
+        inherited process() directly for each queued frame.
+        """
+        try:
+            path = str(original.HERE / 'test_compensate')
+            if path not in sys.path:
+                sys.path.insert(0, path)
+            import compensate as C
+            self.np, self.Rot, self.C = np, Rotation, C
+            self.R_ir = Rotation.from_matrix(C.R_IMU_FROM_RADAR)
+            self.static_thr = max(C.STATIC_MIN,
+                                  C.STATIC_K * math.hypot(C.SIGMA_D, C.MODEL_SIGMA))
+            self.status = 'running'
+        except Exception as exc:
+            self.status = f'compensation off ({type(exc).__name__}: {exc})'
+            print('LIVE DOPPLER:', self.status, flush=True)
+        while not stop.is_set():
+            try:
+                t, fnum, pts = self.q.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            try:
+                self.process(t, fnum, pts)
+            except Exception as exc:
+                self.status = f'FAILED: {type(exc).__name__}: {exc}'
+                print('LIVE TRACKING FAILED:', repr(exc), flush=True)
+                break
+
     def run(self, stop):
+        if self.output is None:
+            try:
+                self._run_without_recording(stop)
+            finally:
+                with self.alert_lock:
+                    if self.alert.last_t is not None:
+                        decision = self.alert.expire(
+                            self.alert.last_t + self.alert.cfg.stale_timeout_s + 0.001)
+                        if decision is not None:
+                            self._publish(decision)
+            return
         try:
             with (self.output / 'object_tracks.csv').open('w', newline='', encoding='utf-8') as tf, \
                  (self.output / 'alert_decisions.csv').open('w', newline='', encoding='utf-8') as af, \

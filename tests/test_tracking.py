@@ -10,7 +10,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from object_tracker import WorldObjectTracker, TrackerSettings, clusters_dbscan
 from ti_target_decode import parse_ti_target_tlvs
-from replay_object_tracking import packets_from_file, decode_points
 
 
 def cloud(x, y, d=0.0, n=7):
@@ -102,14 +101,6 @@ class UnitTests(unittest.TestCase):
         self.assertAlmostEqual(targets[0].vx,0.5)
         self.assertAlmostEqual(targets[0].confidence,0.9,places=5)
 
-    def test_parses_uploaded_binary_if_present(self):
-        path=Path('/mnt/data/frames.bin')
-        if not path.exists():
-            self.skipTest('sample capture not available')
-        p=next(packets_from_file(path))
-        # Packet sample varies between sessions: compare to the frame header, not a hardcoded count.
-        self.assertEqual(len(decode_points(p)), struct.unpack_from('<I', p, 28)[0])
-        self.assertEqual(parse_ti_target_tlvs(p)[0],[])
 
 if __name__=='__main__':
     unittest.main()

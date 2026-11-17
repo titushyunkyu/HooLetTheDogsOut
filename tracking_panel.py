@@ -1,172 +1,170 @@
-"""Optional live debug HUD for the leash detector.
+"""Clean, live-only before/after dashboard for the leash radar prototype.
 
-Consumes *frame-synchronous* point and track snapshots from /api/latest.
-No GPIO/haptic output and no change to the detector's alert policy.
+Before: exact raw point cloud from the tracker-processed frame.
+After: ONLY points matched to fresh confirmed tracks, after compensation,
+       is_mover filtering, DBSCAN, and Hungarian/Kalman tracking.
+Visible range: 0-10 m. Alert zone remains 0-8 m in alert_logic.py.
 """
-HUD = r'''
+
+LIVE_HTML = r'''<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HooLetTheDogsOut · Live Object Detection</title>
 <style>
-#leashDebug{margin:12px 0 18px;font-family:system-ui,Arial}
-#leashAlert{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:14px 16px;
- border:2px solid #54657a;border-radius:12px;background:#202d39}
-#leashAlert .alertLamp{font-weight:800;font-size:24px;min-width:150px;letter-spacing:.02em}
-#leashAlert .alertInfo{flex:1;min-width:190px;font-size:13px}
-#leashAlert .alertReason{opacity:.86;font-size:12px;margin-top:5px;overflow-wrap:anywhere}
-#leashAlert[data-mode="on"]{background:#55211e;border-color:#ff8a72;color:#fff}
-#leashAlert[data-mode="off"]{background:#153b34;border-color:#3db89a;color:#f2fff8}
-#leashAlert[data-mode="uncertain"]{background:#3b3020;border-color:#dfa74a;color:#fff5df}
-#leashAlert[data-mode="waiting"]{background:#252c39;border-color:#778699;color:#f4f6fc}
-#leashDebugStats{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
-#leashDebugStats span{background:#25323e;border-radius:6px;padding:7px 10px;font-size:12px}
-#leashViz{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(240px,.8fr);gap:16px}
-#leashViz canvas{display:block;width:100%;aspect-ratio:1.25;border-radius:7px;background:#111d28}
-#leashObjectList{max-height:360px;overflow-y:auto;display:grid;gap:6px}
-.leashItem{background:#203040;padding:7px 8px;border-radius:5px;font-size:12px;line-height:1.5}
-#leashLegend{font-size:12px;color:#b9c8d4;line-height:1.8;margin-top:10px}
-#leashDetail{font-size:12px;color:#cbd7e3;margin-top:10px;min-height:20px}
-@media(max-width:800px){#leashViz{grid-template-columns:1fr}}
-</style>
-<section id="leashDebug" aria-label="Radar detection diagnostics">
- <div id="leashAlert" data-mode="waiting" role="status" aria-live="polite">
-  <div class="alertLamp" id="leashLamp">ALERT —</div>
-  <div class="alertInfo"><b id="leashAlertState">Detector starting</b>
-   <div class="alertReason" id="leashAlertWhy">Waiting for processed radar frame.</div>
-  </div>
- </div>
- <div id="leashDebugStats"><span id="leashRadarFrame">Frame —</span>
-  <span id="leashPointCount">Points —</span><span id="leashClusterCount">Raw clusters —</span>
-  <span id="leashMoverCount">Post-comp movers —</span><span id="leashTrackCount">Tracks —</span><span id="leashQuality">Motion quality —</span></div>
- <div class="panel" style="margin:8px 0 16px">
-  <h3>Detection debug · same-frame points and object associations</h3>
-  <div id="leashViz">
-   <div><canvas id="leashDebugCanvas" width="640" height="500"></canvas>
-    <div id="leashLegend">Gray: original raw point (not used in DBSCAN) · Yellow: post-comp is_mover cluster ·
-      Blue: tentative/weak track (optional) · Cyan: well-supported cluster · Orange: moving evidence ·
-      <strong style="color:#ff8e88">Red ring: object triggering the alert</strong></div></div>
-   <div>
-    <h3 style="margin-top:0">Object hypotheses (not necessarily people)</h3>
-    <label style="display:block;font-size:12px;margin-bottom:8px;color:#b9c8d4"><input type="checkbox" id="leashShowWeak"> Show tentative / weak / coasting tracks</label>
-    <div id="leashObjectList">No processed frames yet.</div>
-    <div id="leashDetail"></div>
-    <p style="margin:10px 0 0;font-size:12px">Yellow groups are formed from post-compensation <code>is_mover</code> points, not raw radar points. If compensation is unavailable, there are no eligible moving-point clusters. Only confirmed tracks can request a vibration.</p>
-   </div>
-  </div>
- </div>
-</section>
-'''
-
-JS = r'''<script>
-(function(){
-'use strict';
-const $ = id => document.getElementById(id);
-const cv=$('leashDebugCanvas'), ctx=cv.getContext('2d');
-const W=cv.width,H=cv.height,L=52,R=18,T=20,B=38;
-let showWeak=false;
-$('leashShowWeak').addEventListener('change',e=>{showWeak=e.target.checked;update();});
-function visible(tr,alerts){return showWeak || alerts.has(tr.id) || (tr.status==='object'||tr.status==='moving');}
-const X=x=>L+(x+5)/10*(W-L-R), Y=y=>H-B-y/8*(H-T-B);
-function draw(frame, decision){
- ctx.fillStyle='#111d28';ctx.fillRect(0,0,W,H);
- ctx.strokeStyle='#36495a';ctx.lineWidth=1;ctx.fillStyle='#aebdcd';ctx.font='12px system-ui';
- for(let y=0;y<=8;y+=2){ctx.beginPath();ctx.moveTo(L,Y(y));ctx.lineTo(W-R,Y(y));ctx.stroke();ctx.fillText(y+'m',16,Y(y)+4)}
- for(let x=-4;x<=4;x+=2){ctx.beginPath();ctx.moveTo(X(x),T);ctx.lineTo(X(x),H-B);ctx.stroke();ctx.fillText(x+'m',X(x)-13,H-10)}
- // The chart always shows current *radar-local* X/Y, unaffected by map drift.
- const zone = 3.0;ctx.strokeStyle='#657381';ctx.setLineDash([5,5]);
- ctx.strokeRect(X(-zone),Y(8),X(zone)-X(-zone),Y(0.5)-Y(8));ctx.setLineDash([]);
- const p=frame?.frame_points || [];
- const rawGroup=new Set();
- for(const cluster of (frame?.raw_clusters || [])) for(const idx of cluster.point_indices) rawGroup.add(idx);
- const ownership=new Map();
- for(const tr of (frame?.tracks || [])){
-   for(const idx of (tr.current_point_indices||[])) ownership.set(idx,tr);
- }
- const alerts = new Set(decision?.alert_target_ids || []);
- for(let i=0;i<p.length;i++){
-   const a=p[i];if(a.length<2||!Number.isFinite(a[0])||!Number.isFinite(a[1])||a[0]<-5||a[0]>5||a[1]<0||a[1]>8) continue;
-   const tr0=ownership.get(i);
-   const tr=tr0&&visible(tr0,alerts)?tr0:null;
-   let color='#8695a6',radius=2.8;
-   if(rawGroup.has(i)){color='#d8b95b';radius=4;}
-   if(tr){color=tr.status==='moving'?'#ffb15c':tr.confirmed?'#59d7de':'#8cb6fa';radius=5.2;}
-   if(tr&&alerts.has(tr.id)){color='#ff766e';radius=6.5;}
-   ctx.fillStyle=color;ctx.beginPath();ctx.arc(X(a[0]),Y(a[1]),radius,0,2*Math.PI);ctx.fill();
- }
- // ID markers, and explicit outline around the track that actually justified the alert.
- for(const tr of (frame?.tracks || [])){
-   if(!visible(tr,alerts))continue;
-   if(!Number.isFinite(tr.lateral_m)||!Number.isFinite(tr.forward_m)||tr.lateral_m<-5||tr.lateral_m>5||tr.forward_m<0||tr.forward_m>8) continue;
-   const highlight=alerts.has(tr.id);
-   ctx.strokeStyle=highlight?'#ff675d':tr.status==='moving'?'#ffb15c':tr.confirmed?'#59d7de':'#8cb6fa';
-   ctx.lineWidth=highlight?3:1.5;ctx.beginPath();ctx.arc(X(tr.lateral_m),Y(tr.forward_m),highlight?16:11,0,Math.PI*2);ctx.stroke();
-   ctx.fillStyle=highlight?'#ff9188':'#f4f6f9';ctx.font='bold 13px system-ui';ctx.fillText('#'+tr.id,X(tr.lateral_m)+16,Y(tr.forward_m)-8);
- }
- // Draw the historical alert location only when it is not in the current frame;
- // it is labelled HIST so it cannot be confused with the current point cloud.
- if(!decision?.alert_active && decision?.last_alert_age_s!==null && decision?.last_alert_age_s<=6){for(const a of (decision?.last_alert_objects||[])){
-   if(!Number.isFinite(a.lateral_m)||!Number.isFinite(a.forward_m)||a.lateral_m<-5||a.lateral_m>5||a.forward_m<0||a.forward_m>8) continue;
-   ctx.strokeStyle='#b37b74';ctx.lineWidth=1;ctx.setLineDash([3,4]);
-   ctx.beginPath();ctx.arc(X(a.lateral_m),Y(a.forward_m),16,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
-   ctx.fillStyle='#dba29c';ctx.font='11px system-ui';ctx.fillText('last #'+a.id,X(a.lateral_m)+18,Y(a.forward_m)+14);
- }}
- ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(X(0),Y(0)-9);ctx.lineTo(X(0)-8,Y(0)+3);ctx.lineTo(X(0)+8,Y(0)+3);ctx.fill();
+:root{color-scheme:dark;font-family:Inter,system-ui,-apple-system,Segoe UI,Arial,sans-serif}
+*{box-sizing:border-box}
+body{background:#0d141e;color:#f1f5fa;margin:0;padding:20px}
+main{max-width:1400px;margin:0 auto}
+h1{font-size:24px;margin:0 0 5px;letter-spacing:-.025em}
+h2{font-size:16px;margin:0 0 5px}
+p{margin:0;color:#a7b8cb;font-size:13px;line-height:1.5}
+.heading{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-bottom:14px}
+.pill{border-radius:999px;padding:6px 11px;background:#203040;border:1px solid #3b5066;font-size:12px;white-space:nowrap}
+.pill b{color:#b4f3da}
+.alert{border:1px solid #54657a;background:#1b2b3a;padding:12px 15px;border-radius:12px;
+ display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:12px}
+.alert strong{font-size:23px;letter-spacing:.01em}
+.alert.on{border-color:#fb897b;background:#522522}
+.alert.off{border-color:#418f80;background:#173b35}
+.alert.waiting{border-color:#7c899b;background:#29323f}
+.alert p{flex:1;min-width:240px;color:inherit;opacity:.87}
+.stats{display:flex;flex-wrap:wrap;gap:9px;margin-bottom:14px}
+.stat{padding:9px 13px;border-radius:9px;background:#1a2a39;border:1px solid #293f54;font-size:12px}
+.stat b{font-size:16px;display:block;margin-top:1px}
+.plots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.panel{padding:14px;border:1px solid #33475b;background:#172332;border-radius:13px;min-width:0}
+.panel>p{margin-bottom:9px;min-height:36px}
+.canvas-wrap{position:relative}
+canvas{width:100%;height:auto;display:block;background:#101b28;border:1px solid #293d51;border-radius:8px}
+.legend{display:flex;align-items:center;flex-wrap:wrap;gap:12px;color:#b3c5d6;font-size:11px;margin-top:10px}
+.swatch{display:inline-block;width:9px;height:9px;margin-right:4px;border-radius:50%;vertical-align:middle}
+.notes{margin-top:12px;display:grid;gap:6px;color:#a7b8cb;font-size:12px}
+.note{background:#182737;border:1px solid #263c51;padding:10px 12px;border-radius:8px}
+.note strong{color:#e9f3ff}
+#objects{margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;font-size:12px}
+.track{border:1px solid #355668;background:#203746;padding:6px 10px;border-radius:7px}
+@media(max-width:850px){.plots{grid-template-columns:1fr}}
+</style></head><body><main>
+<div class="heading">
+ <div><h1>Live radar object detection</h1><p>Before / after · raw radar points versus confirmed tracked-object points</p></div>
+ <span class="pill">Recording: <b>OFF by default</b></span>
+</div>
+<div class="alert waiting" id="alert" role="status" aria-live="polite">
+ <strong id="alertLabel">ALERT —</strong><p id="alertReason">Waiting for a processed radar frame</p>
+</div>
+<div class="stats">
+ <span class="stat">Processed frame<b id="frame">—</b></span>
+ <span class="stat">Raw radar points<b id="rawCount">—</b></span>
+ <span class="stat">Post-comp moving points<b id="moverCount">—</b></span>
+ <span class="stat">Final confirmed points<b id="finalCount">—</b></span>
+ <span class="stat">Confirmed objects shown<b id="objectCount">—</b></span>
+ <span class="stat">Motion compensation<b id="quality">—</b></span>
+</div>
+<div class="plots">
+ <section class="panel">
+  <h2>BEFORE · Raw radar</h2>
+  <p>All received XYZ point detections in the same radar frame, before compensation or clustering.</p>
+  <div class="canvas-wrap"><canvas id="before" width="620" height="665" aria-label="Raw radar point cloud, top down"></canvas></div>
+  <div class="legend"><span><i class="swatch" style="background:#79a8f9"></i>Raw points</span>
+   <span>Dashed line: 8 m alert boundary</span></div>
+ </section>
+ <section class="panel">
+  <h2>AFTER · Confirmed objects only</h2>
+  <p>Only fresh points belonging to confirmed objects after ego-compensation, is_mover filtering, DBSCAN and tracking.</p>
+  <div class="canvas-wrap"><canvas id="after" width="620" height="665" aria-label="Tracked object points only, top down"></canvas></div>
+  <div class="legend"><span><i class="swatch" style="background:#55ddcf"></i>Confirmed object</span>
+   <span><i class="swatch" style="background:#ffb565"></i>Confirmed moving object</span>
+   <span>Dashed line: 8 m alert boundary</span></div>
+  <div id="objects" aria-label="Confirmed object list"></div>
+ </section>
+</div>
+<div class="notes">
+ <div class="note"><strong>Range:</strong> Both graphs show 0–10 m ahead. The dashed line marks the 8 m alert boundary. Detections beyond 8 m are for preview only; the radar configuration must produce those points for them to appear.</div>
+ <div class="note"><strong>IMU:</strong> <span id="imu">Waiting for IMU</span> · <strong>Radar:</strong> <span id="radar">Connecting</span> · <strong>Mode:</strong> <span id="mode">No session saved</span></div>
+ <div class="note" id="details">A blank AFTER plot means that no cluster currently satisfies the confirmed-object requirements. It does not imply the radar received no points.</div>
+</div>
+</main>
+<script>
+(()=>{'use strict';
+const el=(id)=>document.getElementById(id);
+const W=620,H=665,L=60,R=27,T=27,B=50;
+const XM=5,YM=10;
+function xpx(x){return L+(x+XM)/(2*XM)*(W-L-R)}
+function ypx(y){return H-B-y/YM*(H-T-B)}
+function base(ctx){
+ ctx.clearRect(0,0,W,H);
+ ctx.fillStyle='#101b28';ctx.fillRect(0,0,W,H);
+ // Subtle distinction between the alert zone and the 8-10 m preview zone.
+ ctx.fillStyle='rgba(55,117,105,.07)';ctx.fillRect(L,ypx(8),W-L-R,ypx(0)-ypx(8));
+ ctx.lineWidth=1;ctx.strokeStyle='#304559';ctx.fillStyle='#b0c2d4';ctx.font='13px system-ui';
+ for(let y=0;y<=10;y+=2){ctx.beginPath();ctx.moveTo(L,ypx(y));ctx.lineTo(W-R,ypx(y));ctx.stroke();
+   ctx.fillText(y+' m',13,ypx(y)+4)}
+ for(let x=-4;x<=4;x+=2){ctx.beginPath();ctx.moveTo(xpx(x),T);ctx.lineTo(xpx(x),H-B);ctx.stroke();
+   ctx.fillText(x+' m',xpx(x)-13,H-B+20)}
+ ctx.strokeStyle='#c99a53';ctx.lineWidth=2;ctx.setLineDash([9,6]);
+ ctx.beginPath();ctx.moveTo(L,ypx(8));ctx.lineTo(W-R,ypx(8));ctx.stroke();ctx.setLineDash([]);
+ ctx.fillStyle='#f5c17c';ctx.font='bold 13px system-ui';ctx.fillText('8 m ALERT',W-125,ypx(8)-9);
+ ctx.fillStyle='#d2e1ed';ctx.font='13px system-ui';ctx.fillText('Left / right X (m)',W/2-53,H-9);
+ ctx.fillText('Forward Y (m)',L+8,15);
+ ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(xpx(0),ypx(0)-13);
+ ctx.lineTo(xpx(0)-9,ypx(0)+3);ctx.lineTo(xpx(0)+9,ypx(0)+3);ctx.fill();
 }
-async function update(){
- try{
-  const r=await fetch('/api/latest',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
-  const d=await r.json(),a=d.alert_decision,o=d.object_tracking;
-  const mode=!a || a.state==='STARTING' || a.state==='STALE' ? 'waiting' :
-             a.alert_active ? 'on' : a.state==='UNVERIFIED' ? 'uncertain' : 'off';
-  $('leashAlert').dataset.mode=mode;
-  $('leashLamp').textContent='ALERT '+(a?.alert_active?'ON':a?'OFF':'—');
-  $('leashAlertState').textContent=a?('State: '+a.state+' · Object detected: '+(a.object_detected?'YES':'NO')):'Waiting for detector';
-  const ids=a?.alert_target_ids||[];
-  const last=a?.last_alert_track_ids||[];
-  const which=ids.length?' · Alert from track '+ids.map(i=>'#'+i).join(', '):
-    last.length?' · Last triggered by '+last.map(i=>'#'+i).join(', ')+
-      (a.last_alert_age_s!=null?' ('+a.last_alert_age_s.toFixed(1)+' s ago)':''):'';
-  $('leashAlertWhy').textContent=(a?.reason||'No result yet')+which;
-  if(!o){
-    $('leashPointCount').textContent='Processing not ready';$('leashObjectList').textContent='Waiting for tracking worker; check terminal errors and IMU.';
-    draw(null,a);return;
-  }
-  $('leashRadarFrame').textContent='Processed frame '+o.frame_num;
-  $('leashPointCount').textContent=(o.frame_points||[]).length+' raw points';
-  $('leashMoverCount').textContent=(o.mover_points??0)+' points after compensation + is_mover filter';
-  $('leashClusterCount').textContent=o.raw_cluster_count+' single-frame clusters';
-  $('leashTrackCount').textContent=o.visible_track_count+' live/coasting tracks · '+o.object_count+' recently confirmed';
-  $('leashQuality').textContent='Ego: '+o.quality+' · pose: '+(o.imu_pose_available?'yes':'no');
-  const mismatch=a&&a.frame_num!==o.frame_num;
-  // If watchdog has updated to STALE, do not call a historical target "currently alerting".
-  const localDecision=mismatch?Object.assign({},a,{alert_target_ids:[]}):a;
-  draw(o,localDecision);
-  const items=(o.tracks||[]).filter(tr=>visible(tr,new Set(a?.alert_target_ids||[])));
-  $('leashObjectList').replaceChildren();
-  if(!items.length){$('leashObjectList').textContent='No well-supported object currently visible. Toggle tentative/weak/coasting to inspect noise hypotheses.';}
-  for(const tr of items){
-    const el=document.createElement('div');el.className='leashItem';
-    const prefix=(a?.alert_active&&ids.includes(tr.id))?'ALERTING · ':'';
-    el.textContent=prefix+'#'+tr.id+' · '+tr.status.toUpperCase()+' · '+tr.distance_m.toFixed(2)+' m · '+
-      tr.current_point_indices.length+' highlighted points · '+(tr.recent_strong_observations??0)+' recent strong frames · '+tr.hits+' matches · '+tr.speed_m_s.toFixed(2)+' m/s'+
-      (tr.movement_method&&tr.movement_method!=='none'?' · evidence: '+tr.movement_method:'');
-    $('leashObjectList').appendChild(el);
-  }
-  const extra=[];
-  if(o.track_reset_count)extra.push('Tracker reset after '+o.track_reset_count+' prolonged ego-quality gap(s).');
-  if(o.ego_quality_gaps)extra.push('Short ego-quality interruptions: '+o.ego_quality_gaps+'; tracks coast without updating during those gaps.');
-  if(o.rejected_clusters)extra.push('Loose clusters rejected (cumulative): '+o.rejected_clusters+'.');
-  if(a?.state==='UNVERIFIED')extra.push('Motion not verified: no vibration request. Check IMU and live_ego.csv.');
-  if(o.raw_cluster_count && !o.visible_track_count)extra.push('Yellow groups are compensated-mover clusters, not persistent objects.');
-  if(!o.compensation_trusted)extra.push('Compensation unverified: '+(o.compensation_reason||'unknown')+'; no new alert.');
-  if(mismatch)extra.push('Alert and track frames differ (watchdog or worker updating); no current-frame target highlight.');
-  if(a?.last_alert_track_ids?.length)extra.push('Dashed "last #" marks the LAST alert location, not a current detection.');
-  $('leashDetail').textContent=extra.join(' ');
- }catch(e){$('leashAlert').dataset.mode='waiting';$('leashAlertWhy').textContent='Dashboard disconnected: '+e.message;}
+function dot(ctx,x,y,color,r){if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>5||y<0||y>10)return;
+ ctx.fillStyle=color;ctx.beginPath();ctx.arc(xpx(x),ypx(y),r,0,Math.PI*2);ctx.fill();}
+function render(raw,finalPoints){
+ const b=el('before').getContext('2d'),a=el('after').getContext('2d');base(b);base(a);
+ for(const p of raw||[])if(p.length>=2)dot(b,p[0],p[1],'#79a8f9',3.2);
+ for(const p of finalPoints||[])if(p.xyz&&p.xyz.length>=2)
+   dot(a,p.xyz[0],p.xyz[1],p.status==='moving'?'#ffb565':'#55ddcf',4.4);
+ // Labels only for objects with at least one fresh associated point.
+ const owners=new Map();
+ for(const p of finalPoints||[])if(!owners.has(p.track_id))owners.set(p.track_id,[]);
+ for(const p of finalPoints||[])owners.get(p.track_id).push(p.xyz);
+ a.fillStyle='#fff';a.font='bold 14px system-ui';
+ for(const [id,pts] of owners){let xx=pts.reduce((v,p)=>v+p[0],0)/pts.length;
+  let yy=pts.reduce((v,p)=>v+p[1],0)/pts.length;
+  if(Math.abs(xx)<=5&&yy>=0&&yy<=10)a.fillText('#'+id,xpx(xx)+10,ypx(yy)-10);}
 }
-draw(null,null);update();setInterval(update,200);
+async function update(){try{
+ const resp=await fetch('/api/latest',{cache:'no-store'});if(!resp.ok)throw Error('HTTP '+resp.status);
+ const d=await resp.json(), o=d.object_tracking, decision=d.alert_decision;
+ el('radar').textContent=d.error?('ERROR '+d.error):d.running?'Connected':'Waiting';
+ el('imu').textContent=(d.imu_status||'Disabled')+' ('+(d.imu_samples||0)+' samples)';
+ el('mode').textContent=d.recording_enabled?'Recording to disk':'No session saved';
+ const active=!!decision?.alert_active;
+ el('alert').className='alert '+(!decision?'waiting':active?'on':'off');
+ el('alertLabel').textContent=decision?'ALERT '+(active?'ON':'OFF'):'ALERT —';
+ el('alertReason').textContent=decision?(decision.reason||decision.state):'Waiting for processed radar frame';
+ // Exactly matched frame: before and after must share o.frame_num.
+ const raw=o?o.frame_points:(d.points||[]),finalPoints=o?(o.object_points||[]):[];
+ el('frame').textContent=o?o.frame_num:(d.frame_num??'—');
+ el('rawCount').textContent=raw.length;
+ el('moverCount').textContent=o?(o.mover_points??0):'—';
+ el('finalCount').textContent=finalPoints.length;
+ el('objectCount').textContent=o?(o.displayed_object_count??0):'—';
+ el('quality').textContent=o?(o.compensation_trusted?'trusted · '+o.quality:'unverified · '+o.quality):'waiting';
+ el('objects').replaceChildren();
+ if(o){const tracks=(o.tracks||[]).filter(t=>t.confirmed&&['object','moving'].includes(t.status)&&
+    finalPoints.some(p=>p.track_id===t.id));
+   for(const tr of tracks){const chip=document.createElement('span');chip.className='track';
+    chip.textContent='#'+tr.id+' · '+tr.status+' · '+tr.distance_m.toFixed(1)+' m';el('objects').appendChild(chip);}}
+ el('details').textContent=(!o)?'Waiting for first processed frame.':
+  !o.compensation_trusted?'Compensation is unverified ('+(o.compensation_reason||'no fit')+'); no new moving objects are accepted.':
+  !finalPoints.length?'No confirmed fresh object this frame. The AFTER chart intentionally contains no clutter or tentative tracks.':
+  'Showing only point indices matched to fresh confirmed tracks. Loose clusters, unconfirmed tracks and coasting predictions are hidden.';
+ render(raw,finalPoints);
+ }catch(err){el('radar').textContent='Dashboard disconnected: '+err.message;}
+}
+render([],[]);update();setInterval(update,200);
 })();
-</script>'''
+</script></body></html>'''
 
 
-def add_to_html(html):
-    if '<body><main>' not in html:
-        raise ValueError('Dashboard HTML layout changed; cannot insert alert HUD')
-    return html.replace('<body><main>', '<body><main>' + HUD, 1).replace('</body>', JS+'</body>', 1)
+def build_live_dashboard():
+    """Return one complete page, without the original duplicate graphs."""
+    return LIVE_HTML
+
+
+def add_to_html(_old_html):
+    """Compatibility with earlier tests/callers; v8 replaces the old page."""
+    return build_live_dashboard()

@@ -6,7 +6,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from object_tracker import WorldObjectTracker
 from alert_logic import AlertDecisionEngine
-from tracking_panel import add_to_html
+from tracking_panel import build_live_dashboard
 
 
 def sample_points(y=3.0):
@@ -63,11 +63,16 @@ class DebugOverlayTests(unittest.TestCase):
         self.assertEqual(decision['alert_target_ids'], [])
         self.assertEqual(decision['last_alert_track_ids'], [21])
 
-    def test_inserts_hud_before_original_dashboard(self):
-        html=add_to_html('<!doctype html><body><main><h1>Live radar point cloud</h1></main></body>')
-        self.assertLess(html.index('id="leashAlert"'), html.index('<h1>Live radar point cloud</h1>'))
-        self.assertIn('current_point_indices', html)
-        self.assertIn('ALERT ', html)
+    def test_clean_before_after_dashboard(self):
+        html = build_live_dashboard()
+        self.assertIn('id="before"', html)
+        self.assertIn('id="after"', html)
+        self.assertIn('object_points', html)
+        self.assertIn('8 m ALERT', html)
+        self.assertIn('const XM=5,YM=10', html)
+        self.assertNotIn('id="yz"', html)
+        self.assertNotIn('id="algXY"', html)
+
 
 if __name__ == '__main__':
     unittest.main()

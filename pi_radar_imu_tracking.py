@@ -13,16 +13,16 @@ Tested by syntax and a simulated dashboard; physical Pi, radar, and BNO085 unver
 import argparse
 import csv
 import json
-import shutil
 import threading
 import time
 from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
+from contextlib import nullcontext
 
 import serial
 from dog_radar_point_logger_v2 import decode_frame, packets_from_serial, send_configuration
-from radar_live_dashboard import SharedState, HTML
+from radar_live_dashboard import SharedState
 import tracking_live_doppler as live_doppler
 from ti_target_decode import parse_ti_target_tlvs
 import tracking_panel
@@ -36,7 +36,25 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def imu_worker(output: Path, shared: SharedState, stop: threading.Event, rate_hz: float):
+class _NoopWriter:
+    """Avoid serializing or storing CSV rows in live-only mode."""
+    def writerow(self, _values):
+        pass
+
+
+class _NoopFile:
+    def write(self, data):
+        return len(data)
+    def flush(self):
+        pass
+
+
+def _open_if_recording(output, filename, mode, **kwargs):
+    return ((output / filename).open(mode, **kwargs) if output is not None
+            else nullcontext(_NoopFile()))
+
+
+def imu_worker(output: Path | None, shared: SharedState, stop: threading.Event, rate_hz: float):
     """I2C reads; serial capture stays in an independent thread."""
     try:
         import board
@@ -58,8 +76,8 @@ def imu_worker(output: Path, shared: SharedState, stop: threading.Event, rate_hz
         shared.update(imu_status='reading')
         count, errors = 0, 0
         next_read = time.monotonic()
-        with (output / 'imu.csv').open('w', newline='', encoding='utf-8') as f:
-            w = csv.writer(f)
+        with _open_if_recording(output, 'imu.csv', 'w', newline='', encoding='utf-8') as f:
+            w = csv.writer(f) if output is not None else _NoopWriter()
             w.writerow(['host_time_utc', 'host_monotonic_ns',
                         'quat_i', 'quat_j', 'quat_k', 'quat_real',
                         'gyro_x_rad_s', 'gyro_y_rad_s', 'gyro_z_rad_s',
@@ -77,7 +95,7 @@ def imu_worker(output: Path, shared: SharedState, stop: threading.Event, rate_hz
                     accel = sensor.acceleration
                     # Timestamp when the complete set is available to Python.
                     mono = time.monotonic_ns()
-                    stamp = utc_now()
+                    stamp = utc_now() if output is not None else ''
                     if quat is None or gyro is None or accel is None:
                         continue
                     w.writerow([stamp, mono, *quat, *gyro, *accel])
@@ -87,7 +105,7 @@ def imu_worker(output: Path, shared: SharedState, stop: threading.Event, rate_hz
                     shared.update(imu_samples=count, imu_status='reading',
                                   last_imu_quat=[round(v, 4) for v in quat],
                                   imu_last_monotonic_ns=mono)
-                    if count % 50 == 0:
+                    if output is not None and count % 50 == 0:
                         f.flush()
                 except Exception as exc:
                     errors += 1
@@ -98,26 +116,26 @@ def imu_worker(output: Path, shared: SharedState, stop: threading.Event, rate_hz
                     if errors >= 20:
                         raise RuntimeError('IMU had 20 read errors; check BNO085 I2C bus') from exc
                     stop.wait(0.1)
-        print(f'IMU saved {count} samples to {output / "imu.csv"}', flush=True)
+        print(f'IMU processed {count} samples' + (f' (saved to {output / "imu.csv"})' if output is not None else ' (not saved)'), flush=True)
     except Exception as exc:
         print('IMU WORKER FAILED:', repr(exc), flush=True)
         shared.update(imu_status=f'FAILED: {exc}')
         # Let radar continue; this experiment can still diagnose the problem.
 
 
-def radar_worker(args, output: Path, shared: SharedState, stop: threading.Event):
+def radar_worker(args, output: Path | None, shared: SharedState, stop: threading.Event):
     valid = bad = gaps = pts_total = 0
     prev = None
     try:
         with serial.Serial(args.data, 921600, timeout=0.15) as data, \
              serial.Serial(args.cli, 115200, timeout=0.1) as cli, \
-             (output / 'frames.bin').open('wb') as raw, \
-             (output / 'frames.csv').open('w', newline='', encoding='utf-8') as ff, \
-             (output / 'points.csv').open('w', newline='', encoding='utf-8') as pf, \
-             (output / 'ti_targets.csv').open('w', newline='', encoding='utf-8') as tf:
-            fw = csv.writer(ff)
-            pw = csv.writer(pf)
-            tw = csv.writer(tf)
+             _open_if_recording(output, 'frames.bin', 'wb') as raw, \
+             _open_if_recording(output, 'frames.csv', 'w', newline='', encoding='utf-8') as ff, \
+             _open_if_recording(output, 'points.csv', 'w', newline='', encoding='utf-8') as pf, \
+             _open_if_recording(output, 'ti_targets.csv', 'w', newline='', encoding='utf-8') as tf:
+            fw = csv.writer(ff) if output is not None else _NoopWriter()
+            pw = csv.writer(pf) if output is not None else _NoopWriter()
+            tw = csv.writer(tf) if output is not None else _NoopWriter()
             tw.writerow(['host_time_utc','host_monotonic_ns','frame_num','tid',
                          'x_m','y_m','z_m','vx_m_s','vy_m_s','vz_m_s',
                          'ax_m_s2','ay_m_s2','az_m_s2','confidence',
@@ -139,8 +157,9 @@ def radar_worker(args, output: Path, shared: SharedState, stop: threading.Event)
             for packet in packets_from_serial(data, stop_at):
                 if stop.is_set():
                     break
-                # Preserve full packets, including invalid ones.
-                raw.write(packet)
+                # Capture raw packets only when recording is explicitly enabled.
+                if output is not None:
+                    raw.write(packet)
                 try:
                     fnum, nreport, ntlv, has_cloud, points = decode_frame(packet)
                 except ValueError as exc:
@@ -150,7 +169,7 @@ def radar_worker(args, output: Path, shared: SharedState, stop: threading.Event)
                         print('Bad packet:', repr(exc), flush=True)
                     continue
                 mono = time.monotonic_ns()
-                stamp = utc_now()
+                stamp = utc_now() if output is not None else ''
                 valid += 1
                 pts_total += len(points)
                 if prev is not None and fnum > prev + 1:
@@ -178,7 +197,8 @@ def radar_worker(args, output: Path, shared: SharedState, stop: threading.Event)
                 if LIVE is not None:
                     LIVE.radar_frame(mono, fnum, points)
                 if valid % 100 == 0:
-                    ff.flush(); pf.flush(); raw.flush(); tf.flush()
+                    if output is not None:
+                        ff.flush(); pf.flush(); raw.flush(); tf.flush()
                     print(f'Radar frames={valid}, points={pts_total}, bad={bad}, gaps={gaps}', flush=True)
         print(f'RADAR DONE: frames={valid}, points={pts_total}, bad={bad}, gaps={gaps}', flush=True)
     except Exception as exc:
@@ -189,26 +209,8 @@ def radar_worker(args, output: Path, shared: SharedState, stop: threading.Event)
         stop.set()
 
 
-HTML_PLUS_IMU = HTML.replace(
-    '</main>',
-    '<div class="panel" style="margin-top:14px"><h3>BNO085 IMU</h3><p id="imuStatus">Waiting...</p>'
-    '<p id="imuQuat">Quaternion: —</p></div></main>'
-).replace(
-    '</body>',
-    '''<script>
-    async function updateImu(){try{
-      const r=await fetch('/api/latest',{cache:'no-store'});
-      const d=await r.json();
-      document.getElementById('imuStatus').textContent =
-        'Status: '+(d.imu_status||'not started')+' | samples: '+(d.imu_samples||0);
-      document.getElementById('imuQuat').textContent =
-        'Quaternion (i,j,k,real): '+(d.last_imu_quat ? d.last_imu_quat.join(', ') : '—');
-    }catch(e) {document.getElementById('imuStatus').textContent='IMU display error: '+e.message;}}
-    setInterval(updateImu,1000);updateImu();
-    </script></body>'''
-)
-HTML_PLUS_IMU = live_doppler.add_to_html(HTML_PLUS_IMU)
-HTML_PLUS_IMU = tracking_panel.add_to_html(HTML_PLUS_IMU)
+# A dedicated two-plot dashboard: no duplicate raw/side/compensation graphs.
+HTML_PLUS_IMU = tracking_panel.build_live_dashboard()
 
 
 def handler_for(shared):
@@ -238,11 +240,12 @@ def handler_for(shared):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Live radar + BNO085 IMU recording on Pi 5')
+    ap = argparse.ArgumentParser(description='Live radar + compensated moving-object tracking on Pi 5')
     ap.add_argument('--cli', required=True, help='Enhanced USB serial path')
     ap.add_argument('--data', required=True, help='Standard USB serial path')
     ap.add_argument('--cfg', required=True, help='Previously tested config04 .cfg')
-    ap.add_argument('--out', required=True, help='NEW folder for paired capture')
+    ap.add_argument('--out', default=None, help='Output directory; used only with --record')
+    ap.add_argument('--record', action='store_true', help='Opt IN to saving binary/CSV/session logs; default is no disk recording')
     ap.add_argument('--label', default='pi_radar_imu')
     ap.add_argument('--duration', type=float, default=60, help='Seconds; 0 for unlimited')
     ap.add_argument('--imu', action='store_true', help='Enable BNO085 I2C logging')
@@ -254,7 +257,7 @@ def main():
     ap.add_argument('--no-live-doppler', action='store_true',
                     help='Unsupported for alert mode: motion compensation is required')
     ap.add_argument('--no-dashboard', action='store_true',
-                    help='Run sensors, detection, and alert logs without any browser server')
+                    help='Run sensors and detection without a browser server')
     ap.add_argument('--alert-lateral-m', type=float, default=3.0,
                     help='Alert corridor half-width in meters (default: 3.0)')
     ap.add_argument('--alert-moving-votes', type=int, default=2,
@@ -278,32 +281,38 @@ def main():
     if not cfg.is_file():
         ap.error(f'Config not found: {cfg}')
     args.cfg = str(cfg)
-    output = Path(args.out).expanduser().resolve()
-    output.mkdir(parents=True, exist_ok=False)  # never overwrite prior capture
-    shutil.copy2(cfg, output / 'config_used.cfg')
-    (output / 'metadata.json').write_text(json.dumps({
-        'host_start_utc': utc_now(), 'cli_port': args.cli,
-        'data_port': args.data, 'imu_enabled': args.imu,
-        'imu_transport': 'BNO085 I2C', 'imu_requested_hz': args.imu_hz,
-        'timestamp_clock': 'time.monotonic_ns on same Pi; receipt/read times only',
-        'coordinate_note': 'Raw XYZ in radar frame; separate experimental object tracker with IMU/ego estimates',
-        'tracking_assume_stationary': args.assume_stationary,
-        'binary_alert_enabled': True, 'haptic_hardware_connected': False,
-        'alert_lateral_m': args.alert_lateral_m,
-        'alert_moving_votes': args.alert_moving_votes,
-        'strict_tracking': args.strict_tracking,
-        'clustering_input': 'post_causal_compensation_is_mover_only',
-        'moving_point_speed_threshold_override': args.mover_threshold,
-        'haptic_output': 'not integrated',
-    }, indent=2), encoding='utf-8')
+    if args.record and not args.out:
+        ap.error('--record requires --out sessions/NAME')
+    if not args.record and args.out:
+        print('NOTE: --out ignored because --record was not specified. No session will be saved.', flush=True)
+    output = Path(args.out).expanduser().resolve() if args.record else None
+    if output is not None:
+        if output.exists():
+            ap.error(f'Capture folder already exists: {output}; choose a new folder')
+        output.mkdir(parents=True)
+        import shutil
+        shutil.copy2(cfg, output / 'config_used.cfg')
+        (output / 'metadata.json').write_text(json.dumps({
+            'host_start_utc': utc_now(), 'cli_port': args.cli,
+            'data_port': args.data, 'imu_enabled': args.imu,
+            'imu_transport': 'BNO085 I2C', 'imu_requested_hz': args.imu_hz,
+            'strict_tracking': args.strict_tracking,
+            'clustering_input': 'post_causal_compensation_is_mover_only',
+            'moving_point_speed_threshold_override': args.mover_threshold,
+            'plot_forward_m': 10.0, 'alert_range_m': 8.0,
+            'haptic_output': 'not integrated',
+        }, indent=2), encoding='utf-8')
 
     shared = SharedState()
-    shared.update(ti_targets=[], object_tracking=None)
+    shared.update(ti_targets=[], object_tracking=None, recording_enabled=output is not None)
     shared.update(imu_status=('initializing' if args.imu else 'disabled'),
                   imu_samples=0, last_imu_quat=None)
     stop = threading.Event()
     global LIVE
     tracking_settings = TrackerSettings.compensated_movers(strict=args.strict_tracking)
+    # Display and track objects up to 10 m. The independent alert policy
+    # remains capped at 8 m; actual sensor range depends on TI .cfg.
+    tracking_settings.max_range_m = 10.0
     if args.strict_tracking:
         settings = AlertSettings(max_abs_lateral_m=args.alert_lateral_m,
                                  moving_votes=args.alert_moving_votes,
@@ -317,7 +326,8 @@ def main():
                                  min_pooled_points=4, min_current_points=3,
                                  min_supporting_frames=2,
                                  min_recent_strong_observations=3)
-    print('CLUSTERING INPUT: ONLY live ego-compensated is_mover points; raw data still logged.', flush=True)
+    print('CLUSTERING INPUT: ONLY live ego-compensated is_mover points.', flush=True)
+    print('RECORDING:', ('enabled -> '+str(output)) if output is not None else 'OFF (memory only)', flush=True)
     LIVE = live_doppler.TrackingLiveDoppler(output, shared,
               assume_stationary=args.assume_stationary,
               tracker_settings=tracking_settings, alert_settings=settings,
@@ -335,13 +345,13 @@ def main():
     server = None if args.no_dashboard else ThreadingHTTPServer((args.host, args.port), handler_for(shared))
     if server is not None:
         server.timeout = 0.1
-    print('SESSION:', output, flush=True)
+    if output is not None: print('SESSION:', output, flush=True)
     if server is not None:
         print(f'DASHBOARD (debug only): http://127.0.0.1:{args.port} or http://<PI-IP>:{args.port}', flush=True)
     else:
-        print('HEADLESS: dashboard disabled; detector and alert logging still run.', flush=True)
-    print('ALERT: logs a boolean and ON/OFF events; haptic GPIO is NOT connected yet.', flush=True)
-    print('Stop with Ctrl+C, or wait for capture duration.', flush=True)
+        print('HEADLESS: dashboard disabled; detector continues in memory.', flush=True)
+    print('ALERT: generates a boolean and ON/OFF events in memory; haptic GPIO is NOT connected yet.', flush=True)
+    print('Stop with Ctrl+C, or wait for specified duration.', flush=True)
     try:
         while not stop.is_set():
             if server is not None:
@@ -360,8 +370,7 @@ def main():
         if imu_thread:
             imu_thread.join(timeout=3)
         processing_thread.join(timeout=3)
-        print('Session directory:', output, flush=True)
-        print('Open points_compensated_live.csv (is_mover), compensation_frames.csv, object_tracks.csv, alert_decisions.csv and alert_events.csv.', flush=True)
+        print('Recording saved to: '+str(output) if output is not None else 'Live demonstration ended; no session files were saved.', flush=True)
 
 
 if __name__ == '__main__':
