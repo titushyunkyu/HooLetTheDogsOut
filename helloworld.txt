@@ -1,3 +1,13 @@
+To run full live demo:
+
+./.venv/bin/python pi_radar_imu_tracking.py \
+  --cli /dev/ttyUSB0 \
+  --data /dev/ttyUSB1 \
+  --cfg ./config04_AOP_8m.cfg \
+  --duration 0 \
+  --imu \
+  --imu-hz 25
+
 To run test cases:
 
 first run: 
