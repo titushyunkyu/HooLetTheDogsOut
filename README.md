@@ -1,161 +1,101 @@
-# HooLetTheDogsOut — resumable radar + BNO085 test campaign
+# HooLetTheDogsOut v7: cluster AFTER ego-motion compensation
 
-This runner **does not replace** your working `pi_radar_imu_pov.py` (or `pi_radar_imu_live.py`). It launches the existing program once per test, with **Config 04** and `--imu` enabled for **every** trial, including stationary trials. It automatically stores a manifest, logs, trial metadata, and per-attempt sensor data. It skips completed trials when restarted.
+This revision changes the DATA FLOW. It does not change the TI firmware or the teammate's ego-motion algorithms.
 
-## Important planning correction
+## Actual live flow
 
-The Room and Field descriptions enumerate **nine** distinct motion/target scenarios, although the proposed multipliers say eight. At three repetitions:
+`TI TLV 1020 raw points -> original live_doppler.LiveDoppler.process() -> compensated radial Doppler -> is_mover = abs(doppler_comp) > MOVER_MIN_SPEED -> DBSCAN -> Hungarian + Kalman -> alert_logic -> optional dashboard`
 
-| Environment | Scenarios per physical setup | Configurations of setup | Trials |
-|---|---:|---:|---:|
-| Room — Rice basement classroom | 9 | 2 radar modes × 2 obstacle conditions | 108 |
-| Field — O'Hill Field | 9 | 2 radar modes | 54 |
-| Near building — E-Way building | 3 | 2 radar modes | 18 |
-| Near trees — O'Hill Field | 3 | 2 radar modes | 18 |
-| **Total** | | | **198** |
+The exact `is_mover` field in `test_compensate/compensate.py` means **clear radial motion compared with the estimated ground frame**, not a guaranteed real object or universal background-noise label. It may still contain reflections or exclude sideways-moving dogs. The full offline script uses neighbors/future measurements, so its exact `points_compensated.csv` cannot be generated at the same instant as a live radar frame. This live code uses the existing **causal** `live_doppler.py` corrected Doppler values, with the same `MOVER_MIN_SPEED` threshold by default (`0.5 m/s` in the uploaded script). The offline script was NOT rewritten or silently replaced.
 
-To generate exactly 180, intentionally omit one of the nine **Room and Field** scenarios with `--omit-general <scenario_slug>` (e.g. `--omit-general two_side_to_side_8m`); no case is omitted by default. Your team should decide, rather than silently excluding a test.
+**Important:** If ego source is `none`, `held`, or `off`, or the IMU pose is missing, the frame is not eligible for new moving detections/alerts. That will reduce false positives but may also suppress real targets when the walking-radar compensation is unreliable. No classification accuracy or 300 ms physical vibration latency has been validated.
 
-**Recommended additional controls:** `--include-controls` adds an empty-scene recording (no intended person) for each environment/obstacle/radar-mode combination, repeated three times. This adds **30** runs (198 → 228). These controls are especially valuable for your eventual environmental-clutter classifier. `clear` means **no occluding obstacles**, not an empty scene.
+### What changed in code
 
-## Prerequisites
+- `postcomp_filter.py` (NEW): accepts the same-frame `LiveDoppler` entry. Restores the 3D coordinates, SNR and ORIGINAL raw-frame indices that are missing from the visual Doppler entry. Applies `is_mover` BEFORE DBSCAN. Fails closed on mismatch or untrusted ego status.
+- `tracking_live_doppler.py` (UPDATED): runs the existing live compensation first, sends only the filtered points to `WorldObjectTracker`, and logs the post-compensation flag for every valid input point. **Does not run the ego-motion algorithm again.**
+- `object_tracker.py` (UPDATED): accepts `doppler_already_compensated=True` so corrected radial velocities are never compensated a second time. `point_indices` continue to point to the raw same-frame radar points for highlighting. Added a separate `compensated_movers()` tracking preset because the filtered cloud is sparser than the raw cloud.
+- `pi_radar_imu_tracking.py` (UPDATED): selects the new preset and has `--mover-threshold`, `--strict-tracking`, `--no-dashboard` options; keeps UART, IMU, logging, alert events, dashboard and TI target logs.
+- `tracking_panel.py` (UPDATED): reports how many points survive compensation and filtering; raw points remain gray but are NOT input to clustering.
+- `replay_postcomp_tracking.py` (NEW): replay the actual **stored causal `is_mover` flags** from a v7 session, without redoing the compensation calculation.
+- `cluster_offline_compensated.py` (NEW): independently read your teammate's OFFLINE `points_compensated.csv`, respect its original `is_mover` values, and cluster its `x_w,y_w,z_w` points. This is an analysis utility, not a live alert pathway.
 
-- Raspberry Pi 5 (or equivalent machine running your **working** combined radar + BNO085 program) with the environment-specific I²C/GPIO configuration already working.
-- Working Config 04 `.cfg` in your repository.
-- One of your existing combined apps, e.g. `pi_radar_imu_pov.py`, accepting `--cli`, `--data`, `--cfg`, `--out`, `--duration`, `--imu`, `--imu-hz`.
-- Verified radar CLI and data port paths (`python -m serial.tools.list_ports -v`). Stop any other serial port user/dashboard process before recording.
-- BNO085 **rigidly attached to the same assembly as the radar** during moving-radar tests; otherwise its motion readings cannot correct radar motion.
-- Enough disk space; raw packet logging across hundreds of trials can grow large.
+`alert_logic.py`, TI firmware, original `live_doppler.py` and `test_compensate/compensate.py` are unchanged. The haptic motor is still NOT connected.
 
-This runner uses only Python standard-library modules; install the hardware dependencies of your existing combined app in the Pi virtual environment.
+## Installation
 
-## Set up (once for the campaign)
-
-Copy `study_campaign.py` into the existing repository. From its root:
+1. Transfer the ZIP to the Raspberry Pi and stop the old radar program (`Ctrl+C`).
+2. In a terminal on the Pi:
 
 ```bash
 cd ~/HooLetTheDogsOut
-./.venv/bin/python study_campaign.py init --root campaign_data --repeats 3 --duration 30
+mkdir -p backup_tracking_v6
+cp pi_radar_imu_tracking.py tracking_live_doppler.py object_tracker.py tracking_panel.py alert_logic.py backup_tracking_v6/
+unzip HooLetTheDogsOut_PostCompTracking_v7.zip
+cp compensated_tracking_v7/*.py .
+cp compensated_tracking_v7/requirements-tracking.txt .
+./.venv/bin/python -m pip install -r requirements-tracking.txt
+./.venv/bin/python -m unittest discover -s compensated_tracking_v7/tests -v
 ```
 
-If desired, add `--include-controls` **when initializing**. A test plan is deliberately not overwritten once created.
+Keep your already-working `dog_radar_point_logger_v2.py`, `radar_live_dashboard.py`, `live_doppler.py`, `config04_AOP_8m.cfg`, and `test_compensate/compensate.py` in their original places. Do not replace the teammate's compensation. The ZIP includes read-only/reference copies of these existing dependencies in `compensated_tracking_v7/reference_existing/` but installation does not overwrite them.
 
-Review your test IDs and cases:
-
-```bash
-./.venv/bin/python study_campaign.py status --root campaign_data --show-remaining
-```
-
-Also review `campaign_data/test_manifest.csv` (can open in Excel/Sheets). It automatically updates after each trial.
-
-## Run all incomplete tests (one command, with supervised per-trial prompts)
+3. Live mode with the dashboard:
 
 ```bash
-./.venv/bin/python study_campaign.py run \
-  --root campaign_data \
-  --app pi_radar_imu_pov.py \
+./.venv/bin/python pi_radar_imu_tracking.py \
   --cli /dev/ttyUSB0 \
   --data /dev/ttyUSB1 \
-  --cfg configs/04_AOP_range40_tx3dB_cfar4p5.cfg \
-  --imu-hz 10
+  --cfg ./config04_AOP_8m.cfg \
+  --out sessions/postcomp_v7_01 \
+  --duration 0 --imu --imu-hz 25
 ```
 
-**Replace ports and config path** with the ones that already work in your current live dashboard. Prefer persistent `/dev/serial/by-id/...` serial device paths if correctly identified. Use `--app pi_radar_imu_live.py` if that is your working combined app.
+Open `http://<PI-IP>:5000` on a computer on the same network.
 
-For **every** trial: set up the scene, verify people/obstacles and marked distances, press the board reset button, then press Enter. The next prompt appears after the previous recording finishes. Press `S` to skip the current case *temporarily* or `Q` to quit. Press `Ctrl+C` to abort a currently active recording. The partial data is retained.
-
-The runner saves radar `points.csv`, `frames.csv`, `frames.bin` and IMU `imu.csv` even when the radar is stationary. **Do not disable IMU** for stationary trials: they form the baseline needed to quantify gyro/orientation bias and timing.
-
-### Recommended one-trial smoke test
-
-Before attempting the full dataset, run one case and verify both sensors:
+To be MORE restrictive on the POSTCOMPENSATION cloud, add `--strict-tracking` (this uses v7-specific thresholds; the old raw-cloud strict preset would starve the filtered tracker). To tune the pre-clustering filter:
 
 ```bash
-./.venv/bin/python study_campaign.py run --root campaign_data \
-  --app pi_radar_imu_pov.py --cli /dev/ttyUSB0 --data /dev/ttyUSB1 \
-  --cfg configs/04_AOP_range40_tx3dB_cfar4p5.cfg --imu-hz 10 --max-trials 1
+  --mover-threshold 0.65
 ```
 
-Inspect `frames.csv`, `points.csv`, `imu.csv`, `frames.bin`, `console.log`, and `attempt_status.json` in the generated attempt folder. If an IMU error appears or one stream is absent, the trial is **not** marked complete.
+**A higher threshold discards slower and tangential motion.** Start with the teammate's original 0.5 m/s and compare labeled trials before increasing it. A low target velocity near 0.5 can appear intermittently due to Doppler quantization and estimation error.
 
-### Resume after a computer restart, a USB disconnect, or power loss
+Use `--no-dashboard` for headless operation. Do not run `--assume-stationary` on a leash that is moving. New output folders are required for each session.
 
-Use the exact same `run` command. Completed trials are skipped. Unfinished/failed cases receive **new** `attempt_002`, `attempt_003` etc. directories; earlier attempts are never overwritten.
+## New audit files
 
-To start at a specific stable trial ID:
+`points_compensated_live.csv`: per-input-point `doppler_raw_m_s`, `doppler_comp_m_s`, and `is_mover` (1 means actually passed into DBSCAN, provided pose was valid). The fields `x_m,y_m,z_m` are **raw radar-relative coordinates**, intentionally retained for debugging; `doppler_comp_m_s` is ego-compensated.
+
+`compensation_frames.csv`: frame-by-frame counts (`raw_points`, `compensated_points`, `mover_points`, `ego_trusted`) and reasons for suppression.
+
+All previous logs remain (`points.csv`, `imu.csv`, `frames.bin`, `frames.csv`, `live_ego.csv`, `object_tracks.csv`, `alert_decisions.csv`, `alert_events.csv`, `ti_targets.csv`).
+
+## Offline replay of a v7 recording (no hardware)
 
 ```bash
-./.venv/bin/python study_campaign.py run --root campaign_data \
-  --app pi_radar_imu_pov.py --cli /dev/ttyUSB0 --data /dev/ttyUSB1 \
-  --cfg configs/04_AOP_range40_tx3dB_cfar4p5.cfg \
-  --from-id RM-CLR-FIX-SP-R01
+./.venv/bin/python replay_postcomp_tracking.py sessions/postcomp_v7_01 \
+  --out-dir sessions/postcomp_v7_01/replay
 ```
 
-To collect only one environment (useful when moving between sites):
+This uses the stored post-compensation `is_mover` labels, rather than processing raw radar points again. `replay_object_tracking.py` in the package is from v6, retained only for legacy tests and **does not** represent v7's new input path; use `replay_postcomp_tracking.py` for v7 analysis.
+
+## Using your teammate's full offline compensation outputs
+
+First run your teammate's unchanged `test_compensate/compensate.py` as usual to generate `points_compensated.csv`. Then:
 
 ```bash
-./.venv/bin/python study_campaign.py run --root campaign_data \
-  --app pi_radar_imu_pov.py --cli /dev/ttyUSB0 --data /dev/ttyUSB1 \
-  --cfg configs/04_AOP_range40_tx3dB_cfar4p5.cfg --only-env field
+./.venv/bin/python cluster_offline_compensated.py \
+  test_compensate/results/YOUR_SESSION/points_compensated.csv \
+  --out test_compensate/results/YOUR_SESSION/offline_mover_clusters.csv
 ```
 
-Other filters: `--only-env room|field|building|trees`, `--only-mode stationary_radar|moving_radar`, `--only-scenario person_side_to_side_8m`, `--max-trials 5`, and `--dry-run` (no hardware use). `--auto-next` suppresses operator prompts; **do not use** it when scenes need human setup or radar resets.
+This reads **actual original offline `is_mover`**, clusters `x_w,y_w,z_w` and writes cluster counts/centroids. It does not drive the live alert or claim offline Kalman tracking.
 
-### Move recording responsibilities to another Pi
+## First useful controlled test
 
-1. Stop recording on the old Pi. Copy the **entire `campaign_data/` folder**, not just `test_manifest.csv`, to the new machine (an external SSD, `rsync`, or an archive are fine).
-2. Clone/pull your code repository on the new Pi; create a **new local virtual environment** and install dependencies. Do not copy the old `.venv`.
-3. Connect radar and BNO085 to the new Pi, enable I²C, and verify both work.
-4. Copy `campaign_data/` under the same project root and run `status`.
-5. Run the same campaign using the new Pi's correct `--cli` and `--data` port paths. The `--app` and `--cfg` arguments may also differ by path.
+Use two labeled, repeatable trials: (1) stationary radar, empty room; (2) stationary radar, one approaching person. Compare `raw_points` to `mover_points` in `compensation_frames.csv` and inspect `alert_decisions.csv`. Then test moving radar with static room. Verify missed detections and false alerts rather than relying on how many gray dots remain on the display. The default strict flag is intentionally NOT enabled because it can drop sparse small targets.
 
-**Do not run two machines writing to the same campaign folder at once.** The runner supports moving the campaign, not simultaneous distributed recording. Python IMU GPIO/I²C code designed for Pi does not become usable on an ordinary Windows PC just by copying CSVs.
+## Verification status
 
-### Stored folder layout
-
-```text
-campaign_data/
-  plan.json                    # immutable catalog of all trials
-  test_manifest.csv            # live index and status for each trial
-  trials/
-    room/
-      clear/
-        stationary_radar/
-          stationary_person/
-            repeat_01/
-              attempt_001/
-                points.csv
-                frames.csv
-                frames.bin
-                imu.csv
-                config_used.cfg
-                expected_cfg.cfg
-                metadata.json
-                capture_info.json
-                console.log
-                attempt_status.json
-              attempt_002/    # only if the first attempt was incomplete
-              trial_status.json
-```
-
-A successful `trial_status.json` records the selected accepted attempt. If power fails while a trial is running, the attempt retains its original data, and the next launch creates a new attempt. Its prior state will be marked interrupted. Each `capture_info.json` records the machine name, code and configuration checksums, requested IMU rate, operator notes and setup information.
-
-### Automatic validation
-
-A trial is automatically marked complete only if the process returns successfully, required files exist, the radar and IMU CSV headers are present, and minimum sample counts are met. The default minimum is **50%** of expected radar frames (~18.2 frames/s with 55 ms Config 04) and requested IMU samples; lower-than-80% coverage produces a warning. These are **sanity checks**, not proof of synchronized acquisition, complete recording, low false-alarm rate or target detection. Review warnings and repeat suspect trials manually.
-
-The runner has a hard overall timeout and a no-output watchdog to recover from a hung acquisition process. If the radar disconnects, stop and reset it, check USB/serial ports, then rerun: the previous attempt stays on disk. With unexpected power loss, data not yet flushed by the combined application might be incomplete. Back up between sites.
-
-### Experimental controls / labeling guidance
-
-- Measure distances from the **radar**, not from the Raspberry Pi case; record actual left/right positions and heights where possible.
-- Keep radar **height, antenna pointing direction, the Config 04 file, and movement protocol** consistent between matched tests.
-- Write operator notes when prompted: wind, foliage motion, obstacles, whether there was a wall/glass, walking speed, IMU/radar mount, approximate person positions, and anything unexpected.
-- For moving radar, log whether motion was mostly rotation, walking translation, or both; repeat comparable motion patterns. The IMU is not automatically removing ego-motion in the current app.
-- Record a separate ground-truth video or event log if possible. A scene-level label such as `two_people_moving` does **not** assign ground-truth identities to each point or guarantee a person was visible throughout the trial.
-- Prefer 10 Hz IMU initially if that is stable with your BNO085. Increase to 25 Hz only if full-session data collection is reliable; fast rotation benefits from a higher rate.
-- Keep using Config 04 across all trials. If hardware/software configuration changes, start a **new named campaign** or log the change explicitly; avoid mixing inconsistent conditions in the same dataset.
-
-### Git and backups
-
-Add `campaign_data/` to `.gitignore` (the dataset is too large for normal Git). Store the code, plan structure and README in Git; use external disk/cloud with versioned backups for raw data. Don't change the shared plan file once collection begins.
+Python syntax and 45 synthetic/unit tests pass in the development environment, including post-compensation selection, no double correction, index mapping, trusted-ego gates, empty-background filtering and a moving-person alert case. The actual Pi, UART, BNO085 and live dashboard have **not been physically tested** in this environment.

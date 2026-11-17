@@ -1,1 +1,0 @@
-host_time_utc,host_monotonic_ns,frame_num,point_index,x_m,y_m,z_m,doppler_m_s,snr_ti_units,range_m,azimuth_rad,elevation_rad,session_label

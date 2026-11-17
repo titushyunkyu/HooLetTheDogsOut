@@ -1,7 +1,0 @@
-SESSION: /home/pi/HooLetTheDogsOut/campaign_data/trials/room/clear/moving_radar/empty_background/repeat_03/attempt_001/sensor_data
-DASHBOARD: http://127.0.0.1:5000 or http://<PI-IP>:5000
-Stop with Ctrl+C, or wait for capture duration.
-RADAR WORKER FAILED: TimeoutError("No 'Done' from radar after: sensorStop\nReply: ")
-IMU saved 84 samples to /home/pi/HooLetTheDogsOut/campaign_data/trials/room/clear/moving_radar/empty_background/repeat_03/attempt_001/sensor_data/imu.csv
-Session directory: /home/pi/HooLetTheDogsOut/campaign_data/trials/room/clear/moving_radar/empty_background/repeat_03/attempt_001/sensor_data
-Open points.csv, frames.csv, imu.csv (if enabled), frames.bin.

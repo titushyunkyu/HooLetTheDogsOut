@@ -1,8 +1,0 @@
-{
-  "start_utc": "2026-10-14T04:31:29.750976+00:00",
-  "cli": "COM4",
-  "data": "COM5",
-  "point_coordinates": "radar frame",
-  "timestamps": "Host receive times, not true acquisition times",
-  "tool": "radar_live_dashboard.py"
-}

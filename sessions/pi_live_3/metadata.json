@@ -1,8 +1,0 @@
-{
-  "start_utc": "2026-10-14T06:39:54.564493+00:00",
-  "cli": "/dev/ttyUSB0",
-  "data": "/dev/ttyUSB1",
-  "point_coordinates": "radar frame",
-  "timestamps": "Host receive times, not true acquisition times",
-  "tool": "radar_live_dashboard.py"
-}
