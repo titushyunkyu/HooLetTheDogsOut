@@ -73,14 +73,7 @@ class TrackerSettings:
     # This can miss tangential targets: use only while measuring the tradeoff.
     require_doppler_for_motion: bool = False
 
-    @classmethod
-    def compensated_movers(cls, strict=False):
-        """Post-compensation Doppler movers only: much sparser than raw clouds.
-
-        Birth/confirmation are still multi-frame. Pre-filtering is NOT proof
-        that each remaining point is a real object.
-        """
-        
+    
 @classmethod
 def compensated_movers(cls, strict=False):
     """Lenient post-compensation tracking preset."""
@@ -125,6 +118,7 @@ def compensated_movers(cls, strict=False):
         c.birth_min_points_per_frame = 3
 
     return c
+
 
     @classmethod
     def strict_lab(cls):
