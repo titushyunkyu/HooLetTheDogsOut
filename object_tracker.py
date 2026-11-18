@@ -73,52 +73,33 @@ class TrackerSettings:
     # This can miss tangential targets: use only while measuring the tradeoff.
     require_doppler_for_motion: bool = False
 
-    
-@classmethod
-def compensated_movers(cls, strict=False):
-    """Lenient post-compensation tracking preset."""
+    @classmethod
+    def compensated_movers(cls, strict=False):
+        """Post-compensation Doppler movers only: much sparser than raw clouds.
 
-    c = cls(
-        # Spatial clustering
-        eps_m=0.48,
-        min_points=3,
-        min_distinct_frames=2,
-        min_current_cluster_points=2,
-
-        # Object confirmation
-        min_fresh_points_for_object=2,
-        min_strong_observations=2,
-        history_s=0.26,
-        support_window_s=0.55,
-
-        # Creating new tracks
-        birth_min_current_points=2,
-        birth_min_supported_frames=2,
-        birth_min_points_per_frame=2,
-
-        # Kalman tracking confirmation
-        confirm_hits=3,
-        min_confirm_age_s=0.11,
-
-        # Movement verification
-        moving_radial_m_s=0.40,
-        moving_min_good_hits=2,
-        min_trajectory_points=99,
-        require_doppler_for_motion=True
-    )
-
-    if strict:
-        c.min_points = 6
-        c.min_distinct_frames = 3
-        c.min_current_cluster_points = 3
-        c.min_fresh_points_for_object = 4
-        c.min_strong_observations = 4
-        c.birth_min_current_points = 4
-        c.birth_min_supported_frames = 3
-        c.birth_min_points_per_frame = 3
-
-    return c
-
+        Birth/confirmation are still multi-frame. Pre-filtering is NOT proof
+        that each remaining point is a real object.
+        """
+        c = cls(min_points=4, min_distinct_frames=2,
+                min_current_cluster_points=2,
+                min_fresh_points_for_object=3,
+                min_strong_observations=3,
+                history_s=0.22, support_window_s=0.48,
+                birth_min_current_points=3,
+                birth_min_supported_frames=2,
+                birth_min_points_per_frame=2,
+                min_trajectory_points=99,
+                require_doppler_for_motion=True)
+        if strict:
+            c.min_points = 6
+            c.min_distinct_frames = 3
+            c.min_current_cluster_points = 3
+            c.min_fresh_points_for_object = 4
+            c.min_strong_observations = 4
+            c.birth_min_current_points = 4
+            c.birth_min_supported_frames = 3
+            c.birth_min_points_per_frame = 3
+        return c
 
     @classmethod
     def strict_lab(cls):
