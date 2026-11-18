@@ -268,7 +268,7 @@ def main():
                     help='Consecutive moving detections before alert (default: 2)')
     ap.add_argument('--mover-threshold', type=float, default=None,
                     help='Minimum abs compensated Doppler for is_mover; defaults to teammate compensate.py MOVER_MIN_SPEED (0.5 m/s)')
-    ap.add_argument('--compensation-mode', choices=('causal', 'offline-window', 'cached-lag'), default='causal',
+    ap.add_argument('--compensation-mode', choices=('causal', 'offline-window', 'cached-lag', 'stationary-reference'), default='causal',
                     help='causal: current estimator; offline-window: full original two-pass per window; cached-lag: faster guided window mode')
     ap.add_argument('--comp-lookahead-frames', type=int, default=2,
                     help='Future radar frames to wait for in offline-window mode (default 2, about 110 ms)')
@@ -276,6 +276,8 @@ def main():
                     help='Total frame window for offline pipeline (default 6); larger costs more CPU')
     ap.add_argument('--cluster-input', choices=('hybrid', 'movers'), default='hybrid',
                     help='hybrid: spatial DBSCAN on all trusted compensated points with motion seeds; movers: legacy moving-points-only baseline')
+    ap.add_argument('--confirm-trajectory-motion', action='store_true',
+                    help='EXPERIMENTAL: require centroid translation consistent with compensated Doppler before moving-track status; may miss small dogs')
     ap.add_argument('--strict-tracking', action='store_true',
                     help='High-specificity lab preset: multi-frame cluster birth and Doppler-only motion; may miss small or lateral targets')
     args = ap.parse_args()
@@ -289,7 +291,7 @@ def main():
         ap.error('IMU rate must be positive; duration cannot be negative')
     if args.no_live_doppler:
         ap.error('This program requires live Doppler compensation for object detection; remove --no-live-doppler')
-    if not args.imu and not args.assume_stationary:
+    if not args.imu and not args.assume_stationary and args.compensation_mode != 'stationary-reference':
         ap.error('Use --imu on the moving leash; --assume-stationary is ONLY for fixed-radar lab tests')
     if args.alert_lateral_m <= 0 or args.alert_moving_votes < 1:
         ap.error('Alert corridor width must be positive and moving votes >= 1')
@@ -331,6 +333,7 @@ def main():
     # Display and track objects up to 10 m. The independent alert policy
     # remains capped at 8 m; actual sensor range depends on TI .cfg.
     tracking_settings.max_range_m = 10.0
+    tracking_settings.require_motion_displacement = args.confirm_trajectory_motion
     if args.strict_tracking:
         settings = AlertSettings(max_abs_lateral_m=args.alert_lateral_m,
                                  moving_votes=args.alert_moving_votes,
@@ -348,6 +351,10 @@ def main():
           '(hybrid spatial + motion seeds)' if args.cluster_input == 'hybrid' else '(mover points only)',
           flush=True)
     print('EGO-MOTION MODE:', args.compensation_mode, flush=True)
+    if args.compensation_mode == 'stationary-reference':
+        print('WARNING: ZERO EGO VELOCITY. USE ONLY WHEN RADAR IS IMMOBILE ON A TABLE.', flush=True)
+    if args.confirm_trajectory_motion:
+        print('EXPERIMENTAL: position/Doppler consistency required for moving status.', flush=True)
     if args.compensation_mode in ('offline-window', 'cached-lag'):
         print(f'Fixed lag: {args.comp_lookahead_frames} future frames; window: {args.comp_window_frames}. '
               f'Expected buffering ~{55*args.comp_lookahead_frames} ms plus compute time; '

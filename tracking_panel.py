@@ -74,6 +74,7 @@ canvas{width:100%;height:auto;display:block;background:#101b28;border:1px solid 
   <div class="canvas-wrap"><canvas id="after" width="620" height="665" aria-label="Tracked object points only, top down"></canvas></div>
   <div class="legend"><span><i class="swatch" style="background:#55ddcf"></i>Confirmed object</span>
    <span><i class="swatch" style="background:#ffb565"></i>Confirmed moving object</span>
+   <span>Dashed ring: predicted/coasting ID (NOT a fresh detection)</span>
    <span>Dashed line: 8 m alert boundary</span></div>
   <div id="objects" aria-label="Confirmed object list"></div>
  </section>
@@ -111,11 +112,20 @@ function base(ctx){
 }
 function dot(ctx,x,y,color,r){if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>5||y<0||y>10)return;
  ctx.fillStyle=color;ctx.beginPath();ctx.arc(xpx(x),ypx(y),r,0,Math.PI*2);ctx.fill();}
-function render(raw,finalPoints){
+function render(raw,finalPoints,coastingTracks){
  const b=el('before').getContext('2d'),a=el('after').getContext('2d');base(b);base(a);
  for(const p of raw||[])if(p.length>=2)dot(b,p[0],p[1],'#79a8f9',3.2);
  for(const p of finalPoints||[])if(p.xyz&&p.xyz.length>=2)
    dot(a,p.xyz[0],p.xyz[1],p.status==='moving'?'#ffb565':'#55ddcf',4.4);
+ // Predict ONLY recent confirmed IDs as a dashed ring; never invent radar
+ // returns or count prediction as a fresh object or moving alert.
+ for(const tr of coastingTracks||[]){
+   const x=Number(tr.lateral_m),y=Number(tr.forward_m),age=Number(tr.measurement_age_s);
+   if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(age)||age<0||age>0.25||Math.abs(x)>5||y<0||y>10)continue;
+   a.strokeStyle='#8aa8bf';a.lineWidth=2;a.setLineDash([4,5]);
+   a.beginPath();a.arc(xpx(x),ypx(y),12,0,Math.PI*2);a.stroke();a.setLineDash([]);
+   a.fillStyle='#8aa8bf';a.font='11px system-ui';a.fillText('#'+tr.id+' predicted',xpx(x)+15,ypx(y)-9);
+ }
  // Labels only for objects with at least one fresh associated point.
  const owners=new Map();
  for(const p of finalPoints||[])if(!owners.has(p.track_id))owners.set(p.track_id,[]);
@@ -150,9 +160,11 @@ async function update(){try{
     chip.textContent='#'+tr.id+' · '+tr.status+' · '+tr.distance_m.toFixed(1)+' m';el('objects').appendChild(chip);}}
  el('details').textContent=(!o)?'Waiting for first processed frame.':
   !o.compensation_trusted?'Compensation is unverified ('+(o.compensation_reason||'no fit')+'); no new moving objects are accepted.':
-  !finalPoints.length?'No confirmed fresh object this frame. The AFTER chart intentionally contains no clutter or tentative tracks.':
+  !finalPoints.length?'No fresh confirmed-object points this frame. Dashed rings (if present) are short-lived predictions, NOT detections or alerts.':
   'Showing only point indices matched to fresh confirmed tracks. Loose clusters, unconfirmed tracks and coasting predictions are hidden.';
- render(raw,finalPoints);
+ const freshIds=new Set(finalPoints.map(p=>p.track_id));
+ const predicted=o?(o.tracks||[]).filter(tr=>tr.confirmed&&!freshIds.has(tr.id)):[];
+ render(raw,finalPoints,predicted);
  }catch(err){el('radar').textContent='Dashboard disconnected: '+err.message;}
 }
 render([],[]);update();setInterval(update,200);

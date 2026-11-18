@@ -64,8 +64,16 @@ class FixedLagTests(unittest.TestCase):
         _, entry, stats = engine.compensate(radar[:6], truncated)
         self.assertNotEqual(entry['src'], 'none')
         self.assertGreater(stats['imu_tail_hold_ms'], 0)
+        # A future context frame may lack a recent IMU sample; v12 now
+        # drops that future frame instead of losing the delayed target.
         older = [s for s in imu if s[0] <= tail - .13]
         _, entry, stats = engine.compensate(radar[:6], older)
+        self.assertEqual(entry['src'], 'still')
+        self.assertGreaterEqual(stats['imu_trimmed_frames'], 1)
+        self.assertEqual(entry['frame_num'], radar[3][1])
+        # But an IMU stream too stale even for the target must fail closed.
+        very_old = [s for s in imu if s[0] <= tail - .24]
+        _, entry, stats = engine.compensate(radar[:6], very_old)
         self.assertEqual(entry['src'], 'none')
         self.assertEqual(entry['comp'], [])
 

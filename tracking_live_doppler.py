@@ -67,8 +67,8 @@ class TrackingLiveDoppler(original.LiveDoppler):
                  cluster_input='hybrid'):
         super().__init__(output)
         self.shared = shared
-        if compensation_mode not in ('causal', 'offline-window', 'cached-lag'):
-            raise ValueError('compensation_mode must be causal, offline-window, or cached-lag')
+        if compensation_mode not in ('causal', 'offline-window', 'cached-lag', 'stationary-reference'):
+            raise ValueError('compensation_mode must be causal, offline-window, cached-lag, or stationary-reference')
         self.compensation_mode = compensation_mode
         if cluster_input not in ('movers', 'hybrid'):
             raise ValueError('cluster_input must be movers or hybrid')
@@ -184,6 +184,28 @@ class TrackingLiveDoppler(original.LiveDoppler):
                     *[f'{x:.4f}' for x in v], len(entry['comp']),
                     f"{entry.get('offline_inlier_fraction', float('nan')):.3f}",
                     f"{entry['ms']:.2f}"] if v is not None else None)
+        elif self.compensation_mode == 'stationary-reference':
+            # Controlled laboratory baseline ONLY: the antenna MUST be firmly
+            # stationary.  With v_sensor=0, corrected Doppler equals raw Doppler.
+            # Do not use this on a moving leash: it will mislabel stationary
+            # environmental objects as independently moving.
+            valid = []
+            for p in pts:
+                try:
+                    x, y, z, d, snr = [float(v) for v in p[:5]]
+                except (ValueError, TypeError):
+                    continue
+                if all(math.isfinite(v) for v in (x,y,z,d,snr)) and x*x+y*y+z*z > 0.01:
+                    valid.append([round(x,3), round(y,3), round(d,3), int(abs(d)<0.08)])
+            entry = dict(t=round(t,4), frame_num=fnum, src='still',
+                         v=[0.,0.,0.], comp=valid,
+                         raw=[round(float(p[3]),3) for p in pts],
+                         ms=0., compensation_mode='stationary_reference')
+            with self.lock:
+                self.seq += 1
+                entry['seq'] = self.seq
+                self.entries.append(entry)
+            row = [f'{t:.6f}', fnum, 'still', True, '0','0','0',len(valid),'nan','0']
         else:
             # Legacy real-time causal model, unchanged for A/B comparison.
             row = super().process(t, fnum, pts)
@@ -201,6 +223,10 @@ class TrackingLiveDoppler(original.LiveDoppler):
                          if self.C is not None and self.compensation_mode != 'causal'
                          else 0.0)
         quat = self._orientation_at(pose_time)
+        if self.compensation_mode == 'stationary-reference' and quat is None:
+            # The stationary reference does not require an IMU pose; use an
+            # identity constant orientation only when this explicit mode is on.
+            quat = [0.,0.,0.,1.]
         threshold = (self.mover_threshold_m_s if self.mover_threshold_m_s is not None
                      else float(getattr(self.C, 'MOVER_MIN_SPEED', 0.5)))
         # Never treat an unmatched entry, absent orientation, or stale/held ego
@@ -241,9 +267,12 @@ class TrackingLiveDoppler(original.LiveDoppler):
         tracks['mover_points'] = movers.moving_count
         tracks['raw_points'] = len(pts)
         tracks['compensation_mode'] = ('offline_fixed_lag_window' if self.compensation_mode == 'offline-window' else 'cached_fixed_lag' if self.compensation_mode == 'cached-lag'
+                                       else 'stationary_reference_zero_ego' if self.compensation_mode == 'stationary-reference'
                                        else 'causal_live_doppler_then_is_mover')
         tracks['offline_sigma_max_m_s'] = latest.get('sigma_max_m_s')
         tracks['imu_tail_hold_ms'] = latest.get('imu_tail_hold_ms')
+        tracks['imu_trimmed_frames'] = latest.get('imu_trimmed_frames', 0)
+        tracks['effective_future_frames'] = latest.get('effective_future_frames')
         tracks['compensation_window_ms'] = latest.get('ms')
         tracks['mover_threshold_m_s'] = threshold
         tracks['clustering_input'] = ('all_trusted_compensated_points_cluster_motion_gated'
@@ -253,6 +282,11 @@ class TrackingLiveDoppler(original.LiveDoppler):
         tracks['spatial_input_points'] = len(spatial)
         tracks['compensation_trusted'] = trusted
         tracks['compensation_reason'] = movers.reason
+        if latest.get('offline_status'):
+            tracks['compensation_reason'] += ': ' + str(latest['offline_status'])
+        tracks['ego_velocity_m_s'] = [round(float(a), 3) for a in v] if v is not None else None
+        tracks['ego_speed_m_s'] = (round(float(np.linalg.norm(v)), 3)
+                                   if v is not None else None)
         if self.comp_log is not None:
             for r in movers.records:
                 self.comp_log.writerow([

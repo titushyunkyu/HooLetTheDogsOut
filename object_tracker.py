@@ -77,6 +77,13 @@ class TrackerSettings:
     hybrid_min_mover_points: int = 2
     hybrid_min_mover_fraction: float = 0.10
     hybrid_min_mover_frames: int = 2
+    # Optional extra filter for ALERT motion status. Stationary reflectors with
+    # a few high-Doppler glints may be spatially dense but show no consistent
+    # centroid translation. Disabled unless explicitly requested for A/B tests.
+    require_motion_displacement: bool = False
+    motion_displacement_min_m: float = 0.055
+    motion_displacement_span_s: float = 0.12
+    motion_displacement_max_rms_m: float = 0.14
 
     @classmethod
     def compensated_movers(cls, strict=False):
@@ -221,7 +228,13 @@ class Track:
 
     def reset_motion_evidence(self):
         """Keep identity, but never reuse old radial readings after an ego outage."""
-        self.obs.clear()
+        # Preserve spatial support so a one-frame dropout does not turn a
+        # previously confirmed object into a new unconfirmed ID. However,
+        # invalidate ALL old Doppler votes: an untrusted estimate must never
+        # contribute to a new motion classification or alert.
+        self.obs = deque(((stamp, pos, False, float('nan'), count)
+                          for stamp, pos, _good, _rv, count in self.obs),
+                         maxlen=self.obs.maxlen)
         self.radial = float('nan')
         self.current_points = 0
         self.current_point_indices = []
@@ -250,7 +263,7 @@ class Track:
             radial_penalty = 0.25 * diff
         return math.sqrt(md2) + radial_penalty
 
-    def get_state(self, t, settings):
+    def get_state(self, t, settings, radar_world_position=None):
         age = t - self.first_t
         speed = float(np.linalg.norm(self.x[3:]))
         supported = [o for o in self.obs
@@ -286,6 +299,40 @@ class Track:
                 trajectory_ok = (disp >= settings.min_trajectory_displacement_m
                                  and v_fit >= settings.min_trajectory_speed_m_s
                                  and linear_rms <= settings.max_trajectory_residual_m)
+        # OPTIONAL independent check: a coherent moving cluster should also
+        # translate in the compensated world frame, with the same radial sign.
+        # Evaluate measured centroids only, never Kalman predictions. Keep this
+        # OFF by default because small/far dogs can have jittery centroids.
+        motion_displacement_ok = True
+        motion_displacement_m = None
+        motion_rms_m = None
+        if settings.require_motion_displacement:
+            # Use only observations since the last quality gap (old radial
+            # evidence was invalidated by reset_motion_evidence()).
+            motion_obs = [o for o in radial_recent
+                          if t - o[0] <= settings.trajectory_window_s]
+            motion_displacement_ok = False
+            if len(motion_obs) >= 3 and radar_world_position is not None:
+                t_obs = np.asarray([o[0] for o in motion_obs], float)
+                p_obs = np.asarray([o[1] for o in motion_obs], float)
+                span = float(t_obs[-1] - t_obs[0])
+                if span >= settings.motion_displacement_span_s:
+                    time_x = t_obs - t_obs.mean()
+                    fit = np.column_stack([time_x, np.ones(len(time_x))])
+                    slopes, _ = np.linalg.lstsq(fit, p_obs, rcond=None)[:2]
+                    residual = p_obs - fit @ slopes
+                    motion_rms_m = float(np.sqrt(np.mean(np.sum(residual**2,axis=1))))
+                    dp = p_obs[-1] - p_obs[0]
+                    motion_displacement_m = float(np.linalg.norm(dp))
+                    direction = p_obs[-1] - np.asarray(radar_world_position, float)
+                    norm = float(np.linalg.norm(direction))
+                    measured_radial = float(dp @ direction / norm) if norm > 0.1 else 0.0
+                    motion_displacement_ok = (
+                        motion_displacement_m >= settings.motion_displacement_min_m and
+                        motion_rms_m <= settings.motion_displacement_max_rms_m and
+                        abs(measured_radial) >= 0.025 and
+                        np.sign(measured_radial) == np.sign(median_radial))
+            radial_ok = radial_ok and motion_displacement_ok
         movement_method = ('doppler' if radial_ok else
                            'trajectory' if (trajectory_ok and not settings.require_doppler_for_motion)
                            else 'none')
@@ -309,6 +356,11 @@ class Track:
                     recent_strong_observations=len(supported),
                     support_quality=('strong' if support_strong else 'weak'),
                     movement_method=movement_method if movement else 'none',
+                    motion_displacement_ok=bool(motion_displacement_ok),
+                    motion_displacement_m=(round(motion_displacement_m, 3)
+                        if motion_displacement_m is not None else None),
+                    motion_displacement_rms_m=(round(motion_rms_m, 3)
+                        if motion_rms_m is not None else None),
                     trajectory_rms_m=(round(linear_rms, 3) if linear_rms is not None else None),
                     measurement_age_s=round(t - self.last_t, 3))
 
@@ -569,7 +621,7 @@ class WorldObjectTracker:
         # Show coasting predictions for debugging, but never as fresh detections.
         out = []
         for tr in self.tracks:
-            state = tr.get_state(t, cfg)
+            state = tr.get_state(t, cfg, radar_world_position=self.pos_world)
             if abs(t - tr.last_t) > 1e-6:
                 # A Kalman prediction is NOT a fresh radar observation.
                 state['status'] = 'coasting'

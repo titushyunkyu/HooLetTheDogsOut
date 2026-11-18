@@ -106,6 +106,20 @@ class OfflineWindowCompensator:
         imu = build_imu_data(imu_samples, C)
         if imu is None:
             return self._invalid(frames[target_i], 'none', 'IMU window unavailable')
+        # Live IMU and UART frames arrive asynchronously. We need an IMU pose
+        # for the DELAYED TARGET, not necessarily every later radar frame.
+        # Drop only unsupported future-frame context; keep original target id.
+        # This reduces avoidable source='none' frames without fabricating IMU
+        # samples farther than the existing 50-ms hold tolerance.
+        original_window_length = len(frames)
+        latest_covered_t = float(imu['t'][-1]) + 0.050
+        while (len(frames) > target_i + 1 and
+               frames[-1][0] + C.TIME_OFFSET_S > latest_covered_t):
+            frames.pop()
+        imu_trimmed_frames = original_window_length - len(frames)
+        if frames[-1][0] + C.TIME_OFFSET_S > latest_covered_t:
+            return self._invalid(frames[target_i], 'none',
+                                 'target frame newer than usable IMU samples')
         # IMU is typically sampled at 25 Hz and radar at ~18 Hz. A packet can
         # arrive up to one IMU sampling period before the next IMU sample.
         # A bounded <=50 ms zero-order orientation/accel hold for the newest
@@ -193,8 +207,13 @@ class OfflineWindowCompensator:
                      offline_fit_status=target.get('fit_status', 'unknown'),
                      offline_inlier_fraction=round(float(target.get('inlier', 0)), 3))
         stats = dict(source=src, target=fnum_target, points=len(comp),
-                     window=len(frames), sigma_max_m_s=sigma_max, imu_tail_hold_ms=hold_s*1000)
+                     window=len(frames), sigma_max_m_s=sigma_max,
+                     imu_tail_hold_ms=hold_s*1000,
+                     imu_trimmed_frames=imu_trimmed_frames,
+                     effective_future_frames=len(frames) - 1 - target_i)
         entry['imu_tail_hold_ms'] = round(hold_s*1000, 1)
+        entry['imu_trimmed_frames'] = imu_trimmed_frames
+        entry['effective_future_frames'] = len(frames) - 1 - target_i
         return frames[target_i], entry, stats
 
     def _run_cached(self, df, imu, rows, nums, ts, weights, target_frame_num):
