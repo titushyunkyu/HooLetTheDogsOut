@@ -121,7 +121,7 @@ class AlertDecisionEngine:
         fresh = (self.last_t is None or
                  (0 < t - self.last_t <= c.stale_timeout_s))
         sequential = self.last_frame is None or frame_num > self.last_frame
-        valid_motion = ((src in ('radar', 'still') and imu_pose_available) or bench)
+        valid_motion = ((src in ('radar', 'still', 'interp') and imu_pose_available) or bench)
         good = valid_motion and timely and fresh and sequential
         self.good_streak = self.good_streak + 1 if good else 0
         self.last_t, self.last_frame = t, frame_num

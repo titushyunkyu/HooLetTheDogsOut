@@ -51,7 +51,7 @@ function dot(c,x,y,color,r=3.2,hollow=false){if(!Number.isFinite(x)||!Number.isF
 c.beginPath();c.arc(xpx(x),ypx(y),r,0,2*Math.PI);if(hollow){c.lineWidth=1.8;c.strokeStyle=color;c.stroke()}else{c.fillStyle=color;c.fill()}}
 function idtext(c,x,y,str,color){if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>5||y<0||y>10)return;c.font='bold 13px system-ui';c.fillStyle=color;c.fillText(str,xpx(x)+8,ypx(y)-8)}
 const isarray=Array.isArray;
-function draw(o){const pts=o.frame_points||[],rec=o.compensation_debug_points||[],tracks=o.tracks||[],final=o.object_points||[];
+function draw(o,decision={}){const pts=o.frame_points||[],rec=o.compensation_debug_points||[],tracks=o.tracks||[],final=o.object_points||[];
  const byidx=new Map(rec.map(p=>[p.point_index,p]));const mover=rec.filter(p=>p.is_mover);const clusters=o.debug_candidates||[];
  let c=base('raw');pts.forEach(p=>dot(c,p[0],p[1],'#82b6fc'));
  c=base('comp');pts.forEach((p,i)=>dot(c,p[0],p[1],byidx.has(i)?(byidx.get(i).is_mover?'#ffb369':'#6d7e8c'):'#39495b'));
@@ -75,9 +75,9 @@ function draw(o){const pts=o.frame_points||[],rec=o.compensation_debug_points||[
  !assigned.length?'TRACK BIRTH / ASSOCIATION: candidates exist but no track owns current-frame points':
  !final.length?'CONFIRMATION / DISPLAY: tracks exist but none are fresh, strong, confirmed objects':
  'FINAL OBJECTS PRESENT: the detection pipeline is producing confirmed points';
- el('finding').textContent=why;el('quality').textContent=`Frame ${o.frame_num} · ego ${o.doppler_status||'unknown'} · IMU pose ${o.imu_pose_available?'available':'unavailable'} · trusted ${quality?'YES':'NO'} · mover threshold ${o.mover_threshold_m_s??'?'} m/s · active tracks ${tracks.length} · history candidates ${clusters.length} · rejected spread ${o.rejected_clusters||0}`;
+ el('finding').textContent=why;el('quality').textContent=`Frame ${o.frame_num} · mode ${o.compensation_mode||'?'} · ego ${o.doppler_status||'unknown'} · IMU pose ${o.imu_pose_available?'available':'unavailable'} · trusted ${quality?'YES':'NO'} · compute ${o.compensation_window_ms??'?'}ms · capture lag ${decision.capture_to_process_ms??'?'}ms · IMU tail hold ${o.imu_tail_hold_ms??0}ms · mover threshold ${o.mover_threshold_m_s??'?'} m/s · active tracks ${tracks.length} · history candidates ${clusters.length} · rejected spread ${o.rejected_clusters||0}`;
  }
-let prev=-1;async function poll(){try{const res=await fetch('/api/latest',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);const d=await res.json();if(d.object_tracking){draw(d.object_tracking);prev=d.object_tracking.frame_num}else{el('finding').textContent='No processed frame yet; radar / compensation thread may not be running'}}catch(e){el('finding').textContent='Dashboard connection error: '+e.message}}
+let prev=-1;async function poll(){try{const res=await fetch('/api/latest',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);const d=await res.json();if(d.object_tracking){draw(d.object_tracking,d.alert_decision||{});prev=d.object_tracking.frame_num}else{el('finding').textContent='No processed frame yet; radar / compensation thread may not be running'}}catch(e){el('finding').textContent='Dashboard connection error: '+e.message}}
 ['raw','comp','mover','dbscan','assigned','kalman','final'].forEach(base);poll();setInterval(poll,250);
 })();
 </script></body></html>'''

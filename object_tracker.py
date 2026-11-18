@@ -349,7 +349,7 @@ class WorldObjectTracker:
         t = float(t)
         dt = 0 if self.last_t is None else min(max(t - self.last_t, 0), 0.15)
         self.last_t = t
-        quality = self.assume_stationary or ego_source in ('radar', 'still')
+        quality = self.assume_stationary or ego_source in ('radar', 'still', 'interp')
         self.last_quality = ('stationary_assumption' if self.assume_stationary else ego_source)
         v = np.asarray(ego_velocity if ego_velocity is not None else [0., 0., 0.], dtype=float)
         if v.shape != (3,) or not np.all(np.isfinite(v)):

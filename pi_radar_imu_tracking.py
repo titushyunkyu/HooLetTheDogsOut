@@ -268,9 +268,19 @@ def main():
                     help='Consecutive moving detections before alert (default: 2)')
     ap.add_argument('--mover-threshold', type=float, default=None,
                     help='Minimum abs compensated Doppler for is_mover; defaults to teammate compensate.py MOVER_MIN_SPEED (0.5 m/s)')
+    ap.add_argument('--compensation-mode', choices=('causal', 'offline-window', 'cached-lag'), default='causal',
+                    help='causal: current estimator; offline-window: full original two-pass per window; cached-lag: faster guided window mode')
+    ap.add_argument('--comp-lookahead-frames', type=int, default=2,
+                    help='Future radar frames to wait for in offline-window mode (default 2, about 110 ms)')
+    ap.add_argument('--comp-window-frames', type=int, default=6,
+                    help='Total frame window for offline pipeline (default 6); larger costs more CPU')
     ap.add_argument('--strict-tracking', action='store_true',
                     help='High-specificity lab preset: multi-frame cluster birth and Doppler-only motion; may miss small or lateral targets')
     args = ap.parse_args()
+    if args.comp_lookahead_frames < 1 or args.comp_window_frames < args.comp_lookahead_frames + 3:
+        ap.error('offline-window requires lookahead >=1 and at least two past frames')
+    if args.comp_window_frames > 20:
+        ap.error('offline-window frames capped at 20 to avoid runaway real-time CPU use')
     if args.mover_threshold is not None and (not __import__('math').isfinite(args.mover_threshold) or args.mover_threshold <= 0):
         ap.error('--mover-threshold must be a finite positive speed')
     if args.imu_hz <= 0 or args.duration < 0:
@@ -301,7 +311,9 @@ def main():
             'data_port': args.data, 'imu_enabled': args.imu,
             'imu_transport': 'BNO085 I2C', 'imu_requested_hz': args.imu_hz,
             'strict_tracking': args.strict_tracking,
-            'clustering_input': 'post_causal_compensation_is_mover_only',
+            'clustering_input': 'post_compensation_is_mover_only',
+        'compensation_mode': args.compensation_mode,
+        'comp_lookahead_frames': args.comp_lookahead_frames,
             'moving_point_speed_threshold_override': args.mover_threshold,
             'plot_forward_m': 10.0, 'alert_range_m': 8.0,
             'haptic_output': 'not integrated',
@@ -330,12 +342,20 @@ def main():
                                  min_pooled_points=4, min_current_points=3,
                                  min_supporting_frames=2,
                                  min_recent_strong_observations=3)
-    print('CLUSTERING INPUT: ONLY live ego-compensated is_mover points.', flush=True)
+    print('CLUSTERING INPUT: ONLY ego-compensated is_mover points.', flush=True)
+    print('EGO-MOTION MODE:', args.compensation_mode, flush=True)
+    if args.compensation_mode in ('offline-window', 'cached-lag'):
+        print(f'Fixed lag: {args.comp_lookahead_frames} future frames; window: {args.comp_window_frames}. '
+              f'Expected buffering ~{55*args.comp_lookahead_frames} ms plus compute time; '
+              'alert still fails closed when capture-to-process exceeds 250 ms.', flush=True)
     print('RECORDING:', ('enabled -> '+str(output)) if output is not None else 'OFF (memory only)', flush=True)
     LIVE = live_doppler.TrackingLiveDoppler(output, shared,
               assume_stationary=args.assume_stationary,
               tracker_settings=tracking_settings, alert_settings=settings,
-              mover_threshold_m_s=args.mover_threshold)
+              mover_threshold_m_s=args.mover_threshold,
+              compensation_mode=args.compensation_mode,
+              comp_lookahead_frames=args.comp_lookahead_frames,
+              comp_window_frames=args.comp_window_frames)
     processing_thread = threading.Thread(target=LIVE.run, args=(stop,), daemon=True)
     processing_thread.start()
     imu_thread = None

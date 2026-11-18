@@ -21,6 +21,7 @@ from scipy.spatial.transform import Rotation, Slerp
 import live_doppler as original
 from object_tracker import WorldObjectTracker
 from postcomp_filter import extract_movers
+from offline_window_compensation import OfflineWindowCompensator
 from alert_logic import AlertDecisionEngine, AlertSettings
 
 add_to_html = original.add_to_html
@@ -61,9 +62,18 @@ def select_final_object_points(raw_points, compensated_records, tracks):
 class TrackingLiveDoppler(original.LiveDoppler):
     def __init__(self, output: Path, shared, assume_stationary=False,
                  tracker_settings=None, alert_settings=None, on_alert_event=None,
-                 mover_threshold_m_s=None):
+                 mover_threshold_m_s=None, compensation_mode="causal",
+                 comp_lookahead_frames=2, comp_window_frames=6):
         super().__init__(output)
         self.shared = shared
+        if compensation_mode not in ('causal', 'offline-window', 'cached-lag'):
+            raise ValueError('compensation_mode must be causal, offline-window, or cached-lag')
+        self.compensation_mode = compensation_mode
+        self.comp_lookahead_frames = int(comp_lookahead_frames)
+        self.comp_window_frames = int(comp_window_frames)
+        self._delayed_frames = deque(maxlen=self.comp_window_frames)
+        self._offline_compensator = None
+        self._imu_full_history = deque(maxlen=450)
         self.mover_threshold_m_s = mover_threshold_m_s
         self.comp_log = self.comp_file = self.comp_status_log = self.comp_status_file = None
         self.tracker = WorldObjectTracker(tracker_settings, assume_stationary=assume_stationary)
@@ -79,6 +89,9 @@ class TrackingLiveDoppler(original.LiveDoppler):
 
     def imu_sample(self, mono_ns, quat, gyro, accel):
         super().imu_sample(mono_ns, quat, gyro, accel)
+        with self.imu_lock:
+            self._imu_full_history.append((mono_ns / 1e9, tuple(quat),
+                                           tuple(gyro), tuple(accel)))
         with self.imu_lock:
             self.imu_history.append((mono_ns / 1e9, tuple(quat)))
 
@@ -131,23 +144,75 @@ class TrackingLiveDoppler(original.LiveDoppler):
                     print(f'ALERT SINK FAILED: {exc!r}', flush=True)
 
     def process(self, t, fnum, pts):
-        # Use exactly the compensation produced by your teammate's causal
-        # LiveDoppler.process, BEFORE calling DBSCAN or Kalman.
-        row = super().process(t, fnum, pts)
+        """Consume incoming frame; optionally publish a 2-frame-delayed target.
+
+        For offline-window mode, the tracker and dashboard receive the same
+        target frame (not the most recently captured frame). No double correction.
+        """
+        if self.compensation_mode in ('offline-window', 'cached-lag'):
+            self._delayed_frames.append((t, fnum, pts))
+            if len(self._delayed_frames) < self.comp_window_frames:
+                return None
+            if self._offline_compensator is None:
+                self._offline_compensator = OfflineWindowCompensator(
+                    lookahead_frames=self.comp_lookahead_frames,
+                    window_frames=self.comp_window_frames,
+                    cached=self.compensation_mode == 'cached-lag')
+            with self.imu_lock:
+                samples = list(self._imu_full_history)
+            tick = time.perf_counter()
+            compensated = self._offline_compensator.compensate(
+                self._delayed_frames, samples)
+            if compensated is None:
+                return None
+            (t, fnum, pts), entry, stats = compensated
+            entry['ms'] = round((time.perf_counter()-tick)*1000, 1)
+            entry['compensation_mode'] = ('offline_fixed_lag_window' if self.compensation_mode == 'offline-window'
+                                          else 'cached_fixed_lag')
+            # The base class's _add() drops per-point extra fields. Publish the
+            # exact entry here, preserving its source, uncertainty and frame id.
+            with self.lock:
+                self.seq += 1
+                entry['seq'] = self.seq
+                self.entries.append(entry)
+            v = entry.get('v')
+            row = ([f'{t:.6f}', fnum, entry['src'], entry['src'] == 'still',
+                    *[f'{x:.4f}' for x in v], len(entry['comp']),
+                    f"{entry.get('offline_inlier_fraction', float('nan')):.3f}",
+                    f"{entry['ms']:.2f}"] if v is not None else None)
+        else:
+            # Legacy real-time causal model, unchanged for A/B comparison.
+            row = super().process(t, fnum, pts)
+        return self._track_compensated_frame(t, fnum, pts, row)
+
+    def _track_compensated_frame(self, t, fnum, pts, row):
         with self.lock:
             latest = self.entries[-1] if self.entries else None
         if latest is None:
             return row
         src, v = latest['src'], latest['v']
-        quat = self._orientation_at(t)
+        # The offline algorithm aligns radar frame timestamps to IMU time
+        # using the calibrated TIME_OFFSET_S (zero unless calibrated).
+        pose_time = t + (float(self.C.TIME_OFFSET_S)
+                         if self.C is not None and self.compensation_mode != 'causal'
+                         else 0.0)
+        quat = self._orientation_at(pose_time)
         threshold = (self.mover_threshold_m_s if self.mover_threshold_m_s is not None
                      else float(getattr(self.C, 'MOVER_MIN_SPEED', 0.5)))
         # Never treat an unmatched entry, absent orientation, or stale/held ego
         # estimate as trustworthy post-compensation mover evidence.
         same_frame = latest.get('frame_num', fnum) == fnum
         entry = latest if same_frame else None
+        # The original offline curve has an 'interp' source for frames filled
+        # by neighboring RANSAC anchors. It is legitimate evidence when its
+        # covariance is reasonable, unlike causal 'held' (blind reuse).
+        allowed = ('radar', 'still', 'interp') if self.compensation_mode in ('offline-window','cached-lag') \
+                  else ('radar', 'still')
+        sigma = float(latest.get('sigma_max_m_s', 0.))
+        if self.compensation_mode in ('offline-window','cached-lag') and (not math.isfinite(sigma) or sigma > 0.50):
+            allowed = ()
         movers = extract_movers(pts, entry, threshold_m_s=threshold,
-                                trusted_sources=('radar', 'still') if
+                                trusted_sources=allowed if
                                 quat is not None and self.C is not None and v is not None
                                 else ())
         trusted = bool(movers.trusted and quat is not None and self.C is not None)
@@ -158,7 +223,11 @@ class TrackingLiveDoppler(original.LiveDoppler):
         tracks['compensated_points'] = movers.compensated_count
         tracks['mover_points'] = movers.moving_count
         tracks['raw_points'] = len(pts)
-        tracks['compensation_mode'] = 'causal_live_doppler_then_is_mover'
+        tracks['compensation_mode'] = ('offline_fixed_lag_window' if self.compensation_mode == 'offline-window' else 'cached_fixed_lag' if self.compensation_mode == 'cached-lag'
+                                       else 'causal_live_doppler_then_is_mover')
+        tracks['offline_sigma_max_m_s'] = latest.get('sigma_max_m_s')
+        tracks['imu_tail_hold_ms'] = latest.get('imu_tail_hold_ms')
+        tracks['compensation_window_ms'] = latest.get('ms')
         tracks['mover_threshold_m_s'] = threshold
         tracks['clustering_input'] = 'compensated_is_mover_points_only'
         tracks['compensation_trusted'] = trusted
