@@ -11,6 +11,7 @@
 Tested by syntax and a simulated dashboard; physical Pi, radar, and BNO085 unverified.
 """
 import argparse
+import math
 import csv
 import json
 import threading
@@ -266,6 +267,8 @@ def main():
                     help='Alert corridor half-width in meters (default: 3.0)')
     ap.add_argument('--alert-moving-votes', type=int, default=2,
                     help='Consecutive moving detections before alert (default: 2)')
+    ap.add_argument('--min-object-range-m', type=float, default=0.45,
+                    help='Ignore objects nearer than this 3D radar distance for tracking AND alerts; try 3.5 or 4.0 m (default 0.45)')
     ap.add_argument('--mover-threshold', type=float, default=None,
                     help='Minimum abs compensated Doppler for is_mover; defaults to teammate compensate.py MOVER_MIN_SPEED (0.5 m/s)')
     ap.add_argument('--compensation-mode', choices=('causal', 'offline-window', 'cached-lag', 'stationary-reference'), default='causal',
@@ -287,6 +290,8 @@ def main():
         ap.error('offline-window frames capped at 20 to avoid runaway real-time CPU use')
     if args.mover_threshold is not None and (not __import__('math').isfinite(args.mover_threshold) or args.mover_threshold <= 0):
         ap.error('--mover-threshold must be a finite positive speed')
+    if not math.isfinite(args.min_object_range_m) or not 0.45 <= args.min_object_range_m < 8.0:
+        ap.error('--min-object-range-m must be between 0.45 and less than 8.0 meters')
     if args.imu_hz <= 0 or args.duration < 0:
         ap.error('IMU rate must be positive; duration cannot be negative')
     if args.no_live_doppler:
@@ -318,6 +323,7 @@ def main():
             'clustering_input': args.cluster_input,
         'compensation_mode': args.compensation_mode,
         'comp_lookahead_frames': args.comp_lookahead_frames,
+            'min_object_range_m': args.min_object_range_m,
             'moving_point_speed_threshold_override': args.mover_threshold,
             'plot_forward_m': 10.0, 'alert_range_m': 8.0,
             'haptic_output': 'not integrated',
@@ -333,20 +339,25 @@ def main():
     # Display and track objects up to 10 m. The independent alert policy
     # remains capped at 8 m; actual sensor range depends on TI .cfg.
     tracking_settings.max_range_m = 10.0
+    tracking_settings.min_range_m = args.min_object_range_m
     tracking_settings.require_motion_displacement = args.confirm_trajectory_motion
     if args.strict_tracking:
-        settings = AlertSettings(max_abs_lateral_m=args.alert_lateral_m,
+        settings = AlertSettings(min_range_m=args.min_object_range_m,
+                                 max_abs_lateral_m=args.alert_lateral_m,
                                  moving_votes=args.alert_moving_votes,
                                  min_pooled_points=6, min_current_points=4,
                                  min_supporting_frames=3,
                                  min_recent_strong_observations=4)
         print('STRICT post-comp mover mode: more repeated filtered points required; may miss distant dogs.', flush=True)
     else:
-        settings = AlertSettings(max_abs_lateral_m=args.alert_lateral_m,
+        settings = AlertSettings(min_range_m=args.min_object_range_m,
+                                 max_abs_lateral_m=args.alert_lateral_m,
                                  moving_votes=args.alert_moving_votes,
                                  min_pooled_points=4, min_current_points=3,
                                  min_supporting_frames=2,
                                  min_recent_strong_observations=3)
+    print(f'OBJECT RANGE: ignore returns closer than {args.min_object_range_m:.2f} m '
+          '(3D radar-relative distance; raw dashboard still shows everything).', flush=True)
     print('CLUSTERING INPUT:', args.cluster_input,
           '(hybrid spatial + motion seeds)' if args.cluster_input == 'hybrid' else '(mover points only)',
           flush=True)

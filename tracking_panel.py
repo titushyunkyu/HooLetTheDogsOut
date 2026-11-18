@@ -59,6 +59,7 @@ canvas{width:100%;height:auto;display:block;background:#101b28;border:1px solid 
  <span class="stat">Final confirmed points<b id="finalCount">—</b></span>
  <span class="stat">Confirmed objects shown<b id="objectCount">—</b></span>
  <span class="stat">Motion compensation<b id="quality">—</b></span>
+ <span class="stat">Ignore closer than<b id="nearRange">—</b></span>
 </div>
 <div class="plots">
  <section class="panel">
@@ -92,7 +93,7 @@ const W=620,H=665,L=60,R=27,T=27,B=50;
 const XM=5,YM=10;
 function xpx(x){return L+(x+XM)/(2*XM)*(W-L-R)}
 function ypx(y){return H-B-y/YM*(H-T-B)}
-function base(ctx){
+function base(ctx,minObjectRange){
  ctx.clearRect(0,0,W,H);
  ctx.fillStyle='#101b28';ctx.fillRect(0,0,W,H);
  // Subtle distinction between the alert zone and the 8-10 m preview zone.
@@ -105,6 +106,19 @@ function base(ctx){
  ctx.strokeStyle='#c99a53';ctx.lineWidth=2;ctx.setLineDash([9,6]);
  ctx.beginPath();ctx.moveTo(L,ypx(8));ctx.lineTo(W-R,ypx(8));ctx.stroke();ctx.setLineDash([]);
  ctx.fillStyle='#f5c17c';ctx.font='bold 13px system-ui';ctx.fillText('8 m ALERT',W-125,ypx(8)-9);
+ // The curved boundary is the z=0 projection of the 3D radar-distance gate.
+ // Actual filtering also includes height; points inside it remain in RAW.
+ if(Number.isFinite(minObjectRange)&&minObjectRange>0.7){
+   const rx=minObjectRange*(W-L-R)/(2*XM),ry=minObjectRange*(H-T-B)/YM;
+   ctx.beginPath();ctx.moveTo(xpx(0),ypx(0));
+   ctx.ellipse(xpx(0),ypx(0),rx,ry,0,Math.PI,Math.PI*2);
+   ctx.closePath();ctx.fillStyle='rgba(120,130,146,.11)';ctx.fill();
+   ctx.strokeStyle='#8893a4';ctx.lineWidth=1.5;ctx.setLineDash([4,6]);
+   ctx.beginPath();ctx.ellipse(xpx(0),ypx(0),rx,ry,0,Math.PI,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
+   ctx.fillStyle='#a8b7c6';ctx.font='11px system-ui';
+   ctx.fillText('IGNORE < '+minObjectRange.toFixed(1)+'m',xpx(0)+12,ypx(minObjectRange)-9);
+ }
+
  ctx.fillStyle='#d2e1ed';ctx.font='13px system-ui';ctx.fillText('Left / right X (m)',W/2-53,H-9);
  ctx.fillText('Forward Y (m)',L+8,15);
  ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(xpx(0),ypx(0)-13);
@@ -112,8 +126,8 @@ function base(ctx){
 }
 function dot(ctx,x,y,color,r){if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>5||y<0||y>10)return;
  ctx.fillStyle=color;ctx.beginPath();ctx.arc(xpx(x),ypx(y),r,0,Math.PI*2);ctx.fill();}
-function render(raw,finalPoints,coastingTracks){
- const b=el('before').getContext('2d'),a=el('after').getContext('2d');base(b);base(a);
+function render(raw,finalPoints,coastingTracks,minObjectRange){
+ const b=el('before').getContext('2d'),a=el('after').getContext('2d');base(b,minObjectRange);base(a,minObjectRange);
  for(const p of raw||[])if(p.length>=2)dot(b,p[0],p[1],'#79a8f9',3.2);
  for(const p of finalPoints||[])if(p.xyz&&p.xyz.length>=2)
    dot(a,p.xyz[0],p.xyz[1],p.status==='moving'?'#ffb565':'#55ddcf',4.4);
@@ -121,7 +135,7 @@ function render(raw,finalPoints,coastingTracks){
  // returns or count prediction as a fresh object or moving alert.
  for(const tr of coastingTracks||[]){
    const x=Number(tr.lateral_m),y=Number(tr.forward_m),age=Number(tr.measurement_age_s);
-   if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(age)||age<0||age>0.25||Math.abs(x)>5||y<0||y>10)continue;
+   if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(age)||age<0||age>0.25||Math.abs(x)>5||y<0||y>10||Number(tr.distance_m)<minObjectRange)continue;
    a.strokeStyle='#8aa8bf';a.lineWidth=2;a.setLineDash([4,5]);
    a.beginPath();a.arc(xpx(x),ypx(y),12,0,Math.PI*2);a.stroke();a.setLineDash([]);
    a.fillStyle='#8aa8bf';a.font='11px system-ui';a.fillText('#'+tr.id+' predicted',xpx(x)+15,ypx(y)-9);
@@ -153,6 +167,7 @@ async function update(){try{
  el('finalCount').textContent=finalPoints.length;
  el('objectCount').textContent=o?(o.displayed_object_count??0):'—';
  el('quality').textContent=o?(o.compensation_trusted?'trusted · '+o.quality:'unverified · '+o.quality):'waiting';
+ el('nearRange').textContent=o?(Number(o.min_object_range_m??0.45).toFixed(2)+' m'):'—';
  el('objects').replaceChildren();
  if(o){const tracks=(o.tracks||[]).filter(t=>t.confirmed&&['object','moving'].includes(t.status)&&
     finalPoints.some(p=>p.track_id===t.id));
@@ -164,7 +179,7 @@ async function update(){try{
   'Showing only point indices matched to fresh confirmed tracks. Loose clusters, unconfirmed tracks and coasting predictions are hidden.';
  const freshIds=new Set(finalPoints.map(p=>p.track_id));
  const predicted=o?(o.tracks||[]).filter(tr=>tr.confirmed&&!freshIds.has(tr.id)):[];
- render(raw,finalPoints,predicted);
+ render(raw,finalPoints,predicted,Number(o?.min_object_range_m??0.45));
  }catch(err){el('radar').textContent='Dashboard disconnected: '+err.message;}
 }
 render([],[]);update();setInterval(update,200);

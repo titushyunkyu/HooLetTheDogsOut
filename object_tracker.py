@@ -84,6 +84,16 @@ class TrackerSettings:
     motion_displacement_min_m: float = 0.055
     motion_displacement_span_s: float = 0.12
     motion_displacement_max_rms_m: float = 0.14
+    # Reconnect confirmed IDs to compact single-frame spatial evidence when
+    # a short pooled-history DBSCAN window has no valid candidate.
+    # This is VISUAL/IDENTITY continuity only: fallback observations do not
+    # supply positive independent-motion votes, new tracks, or alerts.
+    reacquire_confirmed_tracks: bool = True
+    reacquire_max_gap_s: float = 0.30
+    reacquire_min_points: int = 4
+    reacquire_max_spread_m: float = 0.55
+    reacquire_gate_extra_m: float = 0.30
+    reacquire_candidate_dedupe_m: float = 0.30
 
     @classmethod
     def compensated_movers(cls, strict=False):
@@ -181,6 +191,7 @@ class Track:
         self.current_point_indices = candidate['point_indices']
         self.confirmed = False
         self.missed_updates = 0
+        self.last_association = 'birth'
 
     def predict(self, t):
         dt = max(0.0, min(t - self.t, 0.25))
@@ -212,6 +223,7 @@ class Track:
         self.P = 0.5 * (self.P + self.P.T)
         self.last_t = t
         self.missed_updates = 0
+        self.last_association = ('reacquired' if candidate.get('recovery_only') else 'pooled')
         self.hits += 1
         self.good_hits += int(candidate['good'])
         self.obs.append((t, z.copy(), candidate['good'], candidate['radial'], candidate['current_points']))
@@ -243,8 +255,20 @@ class Track:
         """Uncertainty-gated association; reject impossible jumps before Hungarian."""
         delta = candidate['pos'] - self.x[:3]
         dist = float(np.linalg.norm(delta))
-        # Never let a broad Kalman covariance associate across the whole room.
-        if dist > settings.gate_m:
+        # Reacquisition is only for confirmed IDs still within a short gap.
+        # Never use these fallback candidates to confirm a tentative track.
+        is_recovery = bool(candidate.get('recovery_only', False))
+        age_since_match = max(0.0, self.t - self.last_t)
+        if is_recovery and (not self.confirmed or
+                            age_since_match > settings.reacquire_max_gap_s):
+            return 1e6
+        # Allow a modest, capped extra spatial gate for a confirmed track that
+        # missed multiple frames; do not permit room-wide covariance drift.
+        gate = settings.gate_m
+        if (self.confirmed and age_since_match <= settings.reacquire_max_gap_s and
+                self.missed_updates >= 2):
+            gate += settings.reacquire_gate_extra_m
+        if dist > gate:
             return 1e6
         measurement_var = 0.12**2 + min(candidate['spread'], 1.0)**2 / 3
         S = self.P[:3, :3] + np.eye(3) * measurement_var
@@ -252,7 +276,10 @@ class Track:
             md2 = float(delta @ np.linalg.solve(S, delta))
         except np.linalg.LinAlgError:
             return 1e6
-        if md2 > 12.0:  # approx 99% 3D chi-square boundary
+        max_md2 = (16.0 if self.confirmed and age_since_match <=
+                   settings.reacquire_max_gap_s and self.missed_updates >= 2
+                   else 12.0)
+        if md2 > max_md2:
             return 1e6
         radial_penalty = 0.0
         if (math.isfinite(self.radial) and math.isfinite(candidate['radial'])
@@ -261,7 +288,7 @@ class Track:
             if diff > 1.2:
                 return 1e6
             radial_penalty = 0.25 * diff
-        return math.sqrt(md2) + radial_penalty
+        return math.sqrt(md2) + radial_penalty + (0.4 if is_recovery else 0.0)
 
     def get_state(self, t, settings, radar_world_position=None):
         age = t - self.first_t
@@ -336,7 +363,12 @@ class Track:
         movement_method = ('doppler' if radial_ok else
                            'trajectory' if (trajectory_ok and not settings.require_doppler_for_motion)
                            else 'none')
-        movement = (self.confirmed and age >= settings.moving_min_age_s
+        # Crucial: a recovery-only observation may extend a TRACK for display,
+        # but old Doppler support cannot turn that frame into a moving alert.
+        has_fresh_motion = (bool(self.obs) and self.obs[-1][2] and
+                            self.last_association != 'reacquired')
+        movement = (self.confirmed and has_fresh_motion and
+                    age >= settings.moving_min_age_s
                     and t - self.last_t < 0.10
                     and self.current_points >= settings.min_fresh_points_for_object
                     and len(supported) >= settings.min_strong_observations
@@ -362,7 +394,9 @@ class Track:
                     motion_displacement_rms_m=(round(motion_rms_m, 3)
                         if motion_rms_m is not None else None),
                     trajectory_rms_m=(round(linear_rms, 3) if linear_rms is not None else None),
-                    measurement_age_s=round(t - self.last_t, 3))
+                    measurement_age_s=round(t - self.last_t, 3),
+                    association_kind=(self.last_association if abs(t - self.last_t) < 1e-6
+                                      else 'prediction'))
 
 
 class WorldObjectTracker:
@@ -573,23 +607,66 @@ class WorldObjectTracker:
                                        mover_points=n_seeds, mover_fraction=round(seed_fraction, 3),
                                        mover_frames=motion_frame_count,
                                        good=bool(motion_good), radial=radial))
+        # Reconnect an established track using a compact CURRENT-frame
+        # spatial cluster when pooled-history clustering is too fragmented.
+        # A fallback NEVER becomes a new track, NEVER contributes positive
+        # motion evidence, and is allowed ONLY with trusted ego compensation.
+        recovery_candidates = 0
+        if (quality and cfg.reacquire_confirmed_tracks and self.tracks and
+                len(xyz) >= cfg.reacquire_min_points):
+            for ids in clusters_dbscan(
+                    xyz, cfg.eps_m, max(cfg.min_points, cfg.reacquire_min_points)):
+                if len(ids) < cfg.reacquire_min_points:
+                    continue
+                center = np.median(xyz[ids], axis=0)
+                spread = float(np.percentile(
+                    np.linalg.norm(xyz[ids] - center, axis=1), 80))
+                if spread > cfg.reacquire_max_spread_m:
+                    continue
+                # Pooled candidate is preferable and carries genuine Doppler
+                # evidence; do not duplicate it in the Hungarian cost matrix.
+                if any(np.linalg.norm(center - ob['pos']) <=
+                       cfg.reacquire_candidate_dedupe_m for ob in candidates):
+                    continue
+                if not any(tr.confirmed and 0 <= t - tr.last_t <= cfg.reacquire_max_gap_s
+                           and np.linalg.norm(tr.x[:3] - center) <=
+                           cfg.gate_m + cfg.reacquire_gate_extra_m
+                           for tr in self.tracks):
+                    continue
+                candidates.append(dict(pos=center, count=len(ids), frames=1,
+                                       current_points=len(ids), birth_ok=False,
+                                       point_indices=sorted(original_indices[ids].tolist()),
+                                       spread=spread, mover_points=0,
+                                       mover_fraction=0.0, mover_frames=0,
+                                       good=False, radial=float('nan'),
+                                       recovery_only=True))
+                recovery_candidates += 1
         # Deterministic ordering prioritizes strong multi-frame clusters if there
         # are more candidates than available track slots.
         candidates.sort(key=lambda a: (-a['current_points'], -a['frames'], -a['count']))
         matched_obs = set()
+        matches_pooled = 0
+        matches_recovered = 0
+        gated_pairs = 0
+        track_count_preassignment = len(self.tracks)
         if self.tracks and candidates:
             cost = np.asarray([[tr.match_cost(ob, cfg) for ob in candidates]
                                for tr in self.tracks])
+            gated_pairs = int(np.count_nonzero(cost >= 1e5))
             rows, cols = linear_sum_assignment(cost)
             for i, j in zip(rows, cols):
                 if cost[i, j] < 1e5:
                     self.tracks[i].correct(candidates[j], t, cfg)
                     matched_obs.add(j)
+                    if candidates[j].get('recovery_only'):
+                        matches_recovered += 1
+                    else:
+                        matches_pooled += 1
         births = 0
         for j, ob in enumerate(candidates):
             if j in matched_obs or births >= cfg.max_new_tracks_per_frame:
                 continue
-            if not ob['birth_ok']:
+            if ob.get('recovery_only') or not ob['birth_ok']:
                 # Still show the raw cluster in the dashboard, but do not
                 # create a persistent "object" from insufficient evidence.
                 continue
@@ -647,6 +724,7 @@ class WorldObjectTracker:
                     debug_candidates=[dict(point_indices=[int(i) for i in ob['point_indices']],
                          pooled_points=int(ob['count']), current_points=int(ob['current_points']),
                          supporting_frames=int(ob['frames']), birth_ok=bool(ob['birth_ok']),
+                         recovery_only=bool(ob.get('recovery_only', False)),
                          mover_points=int(ob['mover_points']),
                          mover_fraction=float(ob['mover_fraction']),
                          mover_frames=int(ob['mover_frames']),
@@ -656,7 +734,15 @@ class WorldObjectTracker:
                     track_reset_count=self.reset_count, last_track_reset=self.last_reset,
                     ego_quality_gaps=self.quality_gaps, duplicate_merges=self.duplicate_merges,
                     rejected_clusters=self.candidates_rejected,
-                    object_count=sum(t['confirmed'] and t['measurement_age_s'] <= 0.12 for t in out),
+                    min_object_range_m=cfg.min_range_m,
+                    assignment_diagnostics=dict(pooled_matches=matches_pooled,
+                        recovery_matches=matches_recovered,
+                        fallback_candidates=recovery_candidates,
+                        gated_pairs=gated_pairs,
+                        unmatched_existing_tracks=(track_count_preassignment -
+                                                   matches_pooled - matches_recovered)),
+                    object_count=sum(bool(tr['confirmed'] and tr['current_point_indices']
+                                     and tr['distance_m'] >= cfg.min_range_m) for tr in out),
                     coasting_count=sum(t['status'] == 'coasting' for t in out),
                     moving_count=sum(t['status'] == 'moving' for t in out),
                     tracks=out)
