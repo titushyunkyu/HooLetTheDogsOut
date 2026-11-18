@@ -29,7 +29,7 @@ class TrackerSettings:
     min_points: int = 5
     min_distinct_frames: int = 2
     min_current_cluster_points: int = 3  # pooled singleton returns are not object candidates
-    min_fresh_points_for_object: int = 6  # weak 3-5pt blobs stay tentative
+    min_fresh_points_for_object: int = 7  # weak 3-5pt blobs stay tentative
     min_strong_observations: int = 3  # strong returns on separate recent frames
     support_window_s: float = 0.40
     min_trajectory_points: int = 7  # trajectory-only movement needs dense returns
@@ -47,7 +47,7 @@ class TrackerSettings:
     max_z_abs_m: float = 3.5      # relative to RADAR, not floor
     gate_m: float = 0.80
     lost_timeout_s: float = 0.80
-    confirm_hits: int = 4
+    confirm_hits: int = 5
     min_confirm_age_s: float = 0.16
     moving_speed_m_s: float = 0.55
     moving_radial_m_s: float = 0.50
@@ -66,16 +66,16 @@ class TrackerSettings:
     # A pooled DBSCAN cluster may contain many returns spread across frames.
     # Track birth requires enough *current* points and substantial support
     # on multiple individual frames, not merely a large pooled count.
-    birth_min_current_points: int = 3
-    birth_min_supported_frames: int = 2
-    birth_min_points_per_frame: int = 2
+    birth_min_current_points: int = 7
+    birth_min_supported_frames: int = 3
+    birth_min_points_per_frame: int = 3
     # Conservative mode rejects trajectory-only motion for ALERT purposes.
     # This can miss tangential targets: use only while measuring the tradeoff.
     require_doppler_for_motion: bool = False
     # Hybrid mode: allow slow-Doppler points to provide spatial support, but
     # only birth new tracks if motion SEEDS occupy the same spatial cluster.
-    hybrid_min_mover_points: int = 2
-    hybrid_min_mover_fraction: float = 0.10
+    hybrid_min_mover_points: int = 3
+    hybrid_min_mover_fraction: float = 0.20
     hybrid_min_mover_frames: int = 2
     # Optional extra filter for ALERT motion status. Stationary reflectors with
     # a few high-Doppler glints may be spatially dense but show no consistent
@@ -90,7 +90,7 @@ class TrackerSettings:
     # supply positive independent-motion votes, new tracks, or alerts.
     reacquire_confirmed_tracks: bool = True
     reacquire_max_gap_s: float = 0.30
-    reacquire_min_points: int = 4
+    reacquire_min_points: int = 6
     reacquire_max_spread_m: float = 0.55
     reacquire_gate_extra_m: float = 0.30
     reacquire_candidate_dedupe_m: float = 0.30
