@@ -178,6 +178,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
         # A matched point is always from THIS tracker frame, not from the
         # asynchronously-updated raw radar /api/latest 'points' value.
         tracks['frame_points'] = [[round(float(v), 3) for v in p[:5]] for p in pts]
+        tracks['compensation_debug_points'] = movers.records
         tracks['object_points'] = select_final_object_points(pts, movers.records, tracks['tracks'])
         tracks['displayed_object_count'] = len({p['track_id'] for p in tracks['object_points']})
         self.shared.update(object_tracking=tracks)

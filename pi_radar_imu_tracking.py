@@ -26,6 +26,7 @@ from radar_live_dashboard import SharedState
 import tracking_live_doppler as live_doppler
 from ti_target_decode import parse_ti_target_tlvs
 import tracking_panel
+import pipeline_diagnostic_panel
 from alert_logic import AlertSettings
 from object_tracker import TrackerSettings
 
@@ -218,6 +219,9 @@ def handler_for(shared):
         def do_GET(self):
             if self.path == '/':
                 content = HTML_PLUS_IMU.encode('utf-8')
+                mime = 'text/html; charset=utf-8'
+            elif self.path == '/debug':
+                content = pipeline_diagnostic_panel.HTML.encode('utf-8')
                 mime = 'text/html; charset=utf-8'
             elif self.path == '/api/latest':
                 content = json.dumps(shared.snapshot(), allow_nan=False).encode('utf-8')

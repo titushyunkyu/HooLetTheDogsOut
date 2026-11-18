@@ -557,6 +557,10 @@ class WorldObjectTracker:
                 state['status'] = 'motion_unverified' if state['confirmed'] else 'candidate'
             out.append(state)
         return dict(frame_num=frame_num, quality=self.last_quality,
+                    debug_candidates=[dict(point_indices=[int(i) for i in ob['point_indices']],
+                         pooled_points=int(ob['count']), current_points=int(ob['current_points']),
+                         supporting_frames=int(ob['frames']), birth_ok=bool(ob['birth_ok']),
+                         motion_good=bool(ob['good'])) for ob in candidates],
                     raw_cluster_count=len(debug_clusters), raw_clusters=debug_clusters,
                     visible_track_count=len(out),
                     track_reset_count=self.reset_count, last_track_reset=self.last_reset,
