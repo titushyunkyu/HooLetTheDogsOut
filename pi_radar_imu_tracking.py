@@ -274,6 +274,8 @@ def main():
                     help='Future radar frames to wait for in offline-window mode (default 2, about 110 ms)')
     ap.add_argument('--comp-window-frames', type=int, default=6,
                     help='Total frame window for offline pipeline (default 6); larger costs more CPU')
+    ap.add_argument('--cluster-input', choices=('hybrid', 'movers'), default='hybrid',
+                    help='hybrid: spatial DBSCAN on all trusted compensated points with motion seeds; movers: legacy moving-points-only baseline')
     ap.add_argument('--strict-tracking', action='store_true',
                     help='High-specificity lab preset: multi-frame cluster birth and Doppler-only motion; may miss small or lateral targets')
     args = ap.parse_args()
@@ -311,7 +313,7 @@ def main():
             'data_port': args.data, 'imu_enabled': args.imu,
             'imu_transport': 'BNO085 I2C', 'imu_requested_hz': args.imu_hz,
             'strict_tracking': args.strict_tracking,
-            'clustering_input': 'post_compensation_is_mover_only',
+            'clustering_input': args.cluster_input,
         'compensation_mode': args.compensation_mode,
         'comp_lookahead_frames': args.comp_lookahead_frames,
             'moving_point_speed_threshold_override': args.mover_threshold,
@@ -342,7 +344,9 @@ def main():
                                  min_pooled_points=4, min_current_points=3,
                                  min_supporting_frames=2,
                                  min_recent_strong_observations=3)
-    print('CLUSTERING INPUT: ONLY ego-compensated is_mover points.', flush=True)
+    print('CLUSTERING INPUT:', args.cluster_input,
+          '(hybrid spatial + motion seeds)' if args.cluster_input == 'hybrid' else '(mover points only)',
+          flush=True)
     print('EGO-MOTION MODE:', args.compensation_mode, flush=True)
     if args.compensation_mode in ('offline-window', 'cached-lag'):
         print(f'Fixed lag: {args.comp_lookahead_frames} future frames; window: {args.comp_window_frames}. '
@@ -355,7 +359,8 @@ def main():
               mover_threshold_m_s=args.mover_threshold,
               compensation_mode=args.compensation_mode,
               comp_lookahead_frames=args.comp_lookahead_frames,
-              comp_window_frames=args.comp_window_frames)
+              comp_window_frames=args.comp_window_frames,
+              cluster_input=args.cluster_input)
     processing_thread = threading.Thread(target=LIVE.run, args=(stop,), daemon=True)
     processing_thread.start()
     imu_thread = None

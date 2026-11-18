@@ -28,7 +28,7 @@ add_to_html = original.add_to_html
 handle_api = original.handle_api
 
 
-def select_final_object_points(raw_points, compensated_records, tracks):
+def select_final_object_points(raw_points, compensated_records, tracks, include_nonmoving=False):
     """Return ONLY same-frame points owned by fresh confirmed tracks.
 
     This is a visualization filter, not an extra detection or alert algorithm.
@@ -36,7 +36,7 @@ def select_final_object_points(raw_points, compensated_records, tracks):
     post-compensated mover adapter and tracker.
     """
     comp_by_index = {r['point_index']: r['doppler_comp_m_s'] for r in compensated_records
-                     if r.get('is_mover')}
+                     if include_nonmoving or r.get('is_mover')}
     accepted = []
     owned = set()
     for tr in tracks:
@@ -63,12 +63,16 @@ class TrackingLiveDoppler(original.LiveDoppler):
     def __init__(self, output: Path, shared, assume_stationary=False,
                  tracker_settings=None, alert_settings=None, on_alert_event=None,
                  mover_threshold_m_s=None, compensation_mode="causal",
-                 comp_lookahead_frames=2, comp_window_frames=6):
+                 comp_lookahead_frames=2, comp_window_frames=6,
+                 cluster_input='hybrid'):
         super().__init__(output)
         self.shared = shared
         if compensation_mode not in ('causal', 'offline-window', 'cached-lag'):
             raise ValueError('compensation_mode must be causal, offline-window, or cached-lag')
         self.compensation_mode = compensation_mode
+        if cluster_input not in ('movers', 'hybrid'):
+            raise ValueError('cluster_input must be movers or hybrid')
+        self.cluster_input = cluster_input
         self.comp_lookahead_frames = int(comp_lookahead_frames)
         self.comp_window_frames = int(comp_window_frames)
         self._delayed_frames = deque(maxlen=self.comp_window_frames)
@@ -216,10 +220,23 @@ class TrackingLiveDoppler(original.LiveDoppler):
                                 quat is not None and self.C is not None and v is not None
                                 else ())
         trusted = bool(movers.trusted and quat is not None and self.C is not None)
+        # In hybrid mode, DBSCAN receives ALL valid compensated XYZ points.
+        # The is_mover subset is preserved as motion-seed indices; no new
+        # track may be born without spatially coherent, repeated motion seeds.
+        if self.cluster_input == 'hybrid' and trusted:
+            spatial = [(r['x_m'], r['y_m'], r['z_m'], r['doppler_comp_m_s'],
+                        float(pts[r['point_index']][4])) for r in movers.records]
+            point_ids = [r['point_index'] for r in movers.records]
+        elif self.cluster_input == 'hybrid':
+            spatial, point_ids = [], []
+        else:
+            spatial, point_ids = movers.points, movers.indices
         tracks = self.tracker.update(
-            t, fnum, movers.points, quat=quat, ego_velocity=v,
+            t, fnum, spatial, quat=quat, ego_velocity=v,
             ego_source=src if trusted and v is not None else 'none',
-            point_indices=movers.indices, doppler_already_compensated=True)
+            point_indices=point_ids, doppler_already_compensated=True,
+            motion_seed_indices=movers.indices if self.cluster_input == 'hybrid' else None,
+            motion_gate_birth=self.cluster_input == 'hybrid')
         tracks['compensated_points'] = movers.compensated_count
         tracks['mover_points'] = movers.moving_count
         tracks['raw_points'] = len(pts)
@@ -229,7 +246,11 @@ class TrackingLiveDoppler(original.LiveDoppler):
         tracks['imu_tail_hold_ms'] = latest.get('imu_tail_hold_ms')
         tracks['compensation_window_ms'] = latest.get('ms')
         tracks['mover_threshold_m_s'] = threshold
-        tracks['clustering_input'] = 'compensated_is_mover_points_only'
+        tracks['clustering_input'] = ('all_trusted_compensated_points_cluster_motion_gated'
+                                      if self.cluster_input == 'hybrid' else
+                                      'compensated_is_mover_points_only')
+        tracks['cluster_input_mode'] = self.cluster_input
+        tracks['spatial_input_points'] = len(spatial)
         tracks['compensation_trusted'] = trusted
         tracks['compensation_reason'] = movers.reason
         if self.comp_log is not None:
@@ -248,7 +269,9 @@ class TrackingLiveDoppler(original.LiveDoppler):
         # asynchronously-updated raw radar /api/latest 'points' value.
         tracks['frame_points'] = [[round(float(v), 3) for v in p[:5]] for p in pts]
         tracks['compensation_debug_points'] = movers.records
-        tracks['object_points'] = select_final_object_points(pts, movers.records, tracks['tracks'])
+        tracks['object_points'] = select_final_object_points(
+            pts, movers.records, tracks['tracks'],
+            include_nonmoving=self.cluster_input == 'hybrid')
         tracks['displayed_object_count'] = len({p['track_id'] for p in tracks['object_points']})
         self.shared.update(object_tracking=tracks)
         lag = max(0.0, time.monotonic() - t)

@@ -72,6 +72,11 @@ class TrackerSettings:
     # Conservative mode rejects trajectory-only motion for ALERT purposes.
     # This can miss tangential targets: use only while measuring the tradeoff.
     require_doppler_for_motion: bool = False
+    # Hybrid mode: allow slow-Doppler points to provide spatial support, but
+    # only birth new tracks if motion SEEDS occupy the same spatial cluster.
+    hybrid_min_mover_points: int = 2
+    hybrid_min_mover_fraction: float = 0.10
+    hybrid_min_mover_frames: int = 2
 
     @classmethod
     def compensated_movers(cls, strict=False):
@@ -332,7 +337,8 @@ class WorldObjectTracker:
 
     def update(self, t: float, frame_num: int, points,
                quat=None, ego_velocity=None, ego_source='none', *,
-               point_indices=None, doppler_already_compensated=False):
+               point_indices=None, doppler_already_compensated=False,
+               motion_seed_indices=None, motion_gate_birth=False):
         """Return JSON-friendly confirmed and tentative tracks for one radar frame.
 
         When doppler_already_compensated=True, points[:,3] IS corrected
@@ -399,6 +405,11 @@ class WorldObjectTracker:
             original_indices = np.asarray(point_indices, dtype=int)
             if len(original_indices) != len(points):
                 raise ValueError('point_indices must match the filtered points')
+        # point_indices are ORIGINAL raw frame indices, including in hybrid mode.
+        # A seed is independently moving after trusted ego compensation.
+        if motion_gate_birth and motion_seed_indices is None:
+            raise ValueError('hybrid motion gate requires motion_seed_indices')
+        seed_index_set = set(int(i) for i in motion_seed_indices) if motion_seed_indices is not None else None
         debug_clusters = []
         if len(xyz):
             r = np.linalg.norm(xyz, axis=1)
@@ -435,7 +446,10 @@ class WorldObjectTracker:
         # Only trusted-ego observations can update world-coordinate tracks.
         # We still show instantaneous raw clusters whenever ego is unverified.
         if quality:
-            self.history.append((t, frame_num, xyz, residual, original_indices))
+            moving_mask = (np.isin(original_indices, list(seed_index_set))
+                           if seed_index_set is not None else
+                           np.ones(len(original_indices), dtype=bool))
+            self.history.append((t, frame_num, xyz, residual, original_indices, moving_mask))
         while self.history and t - self.history[0][0] > cfg.history_s:
             self.history.popleft()
         for tr in self.tracks:
@@ -447,6 +461,7 @@ class WorldObjectTracker:
             D = np.concatenate([a[3] for a in self.history])
             frame_ids = np.concatenate([np.full(len(a[2]), a[1], dtype=int) for a in self.history])
             point_ids = np.concatenate([a[4] for a in self.history])
+            moving_flags = np.concatenate([a[5] for a in self.history])
             for ids in clusters_dbscan(P, cfg.eps_m, cfg.min_points):
                 distinct = len(np.unique(frame_ids[ids]))
                 current_mask = frame_ids[ids] == frame_num
@@ -468,7 +483,23 @@ class WorldObjectTracker:
                 if spread > cfg.max_cluster_spread_m:
                     self.candidates_rejected += 1
                     continue
-                dc = D[ids][current_mask]
+                # Full spatial cluster for position/shape; compensated moving
+                # seeds ONLY for Doppler agreement. This prevents zero-Doppler
+                # torso returns from diluting independent-motion evidence.
+                group_seed_flags = moving_flags[ids]
+                current_seed_flags = group_seed_flags[current_mask]
+                n_seeds = int(current_seed_flags.sum())
+                seed_fraction = n_seeds / max(1, current_points)
+                _, seed_counts = np.unique(frame_ids[ids][group_seed_flags], return_counts=True)
+                # Require at least two seed points in separate frames, rather
+                # than one intermittent moving-looking reflection per frame.
+                motion_frame_count = int(np.count_nonzero(
+                    seed_counts >= cfg.hybrid_min_mover_points))
+                motion_birth_ok = (not motion_gate_birth or
+                    (n_seeds >= cfg.hybrid_min_mover_points and
+                     seed_fraction >= cfg.hybrid_min_mover_fraction and
+                     motion_frame_count >= cfg.hybrid_min_mover_frames))
+                dc = D[ids][current_mask][current_seed_flags]
                 dc = dc[np.isfinite(dc)]
                 radial = float(np.median(dc)) if len(dc) else float('nan')
                 if len(dc) >= 2:
@@ -483,8 +514,12 @@ class WorldObjectTracker:
                 candidates.append(dict(pos=c, count=len(ids), frames=distinct,
                                        current_points=current_points,
                                        birth_ok=(current_points >= cfg.birth_min_current_points
-                                                 and supported_birth_frames >= cfg.birth_min_supported_frames),
+                                                 and supported_birth_frames >= cfg.birth_min_supported_frames
+                                                 and motion_birth_ok
+                                                 and (not motion_gate_birth or motion_good)),
                                        point_indices=current_indices, spread=spread,
+                                       mover_points=n_seeds, mover_fraction=round(seed_fraction, 3),
+                                       mover_frames=motion_frame_count,
                                        good=bool(motion_good), radial=radial))
         # Deterministic ordering prioritizes strong multi-frame clusters if there
         # are more candidates than available track slots.
@@ -560,6 +595,9 @@ class WorldObjectTracker:
                     debug_candidates=[dict(point_indices=[int(i) for i in ob['point_indices']],
                          pooled_points=int(ob['count']), current_points=int(ob['current_points']),
                          supporting_frames=int(ob['frames']), birth_ok=bool(ob['birth_ok']),
+                         mover_points=int(ob['mover_points']),
+                         mover_fraction=float(ob['mover_fraction']),
+                         mover_frames=int(ob['mover_frames']),
                          motion_good=bool(ob['good'])) for ob in candidates],
                     raw_cluster_count=len(debug_clusters), raw_clusters=debug_clusters,
                     visible_track_count=len(out),
