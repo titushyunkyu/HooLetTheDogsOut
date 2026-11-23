@@ -94,6 +94,31 @@ class TrackerSettings:
     reacquire_max_spread_m: float = 0.55
     reacquire_gate_extra_m: float = 0.30
     reacquire_candidate_dedupe_m: float = 0.30
+    # v14: prediction-guided, measurement-only spatial recovery for CONFIRMED tracks.
+    # Cannot create tracks, provide positive motion votes, or trigger alerts.
+    kalman_guided_recovery: bool = True
+    guided_min_current_points: int = 3
+    guided_radius_floor_m: float = 0.30
+    guided_radius_cap_m: float = 0.60
+    guided_covariance_scale: float = 2.0
+    guided_max_spread_m: float = 0.35
+    guided_max_last_pooled_age_s: float = 0.40
+    guided_max_consecutive: int = 4
+    guided_competition_distance_m: float = 0.48
+    predicted_display_s: float = 0.35
+    # v15: *tentative* prediction-guided SPATIAL support. Unlike confirmed
+    # recovery, these observations NEVER count toward confirmation/motion/alerts.
+    # This is a short bridge after at least two true pooled track observations.
+    tentative_guided_recovery: bool = True
+    tentative_guided_min_pooled_hits: int = 2
+    tentative_guided_min_current_points: int = 2
+    tentative_guided_min_motion_seeds: int = 1
+    tentative_guided_radius_m: float = 0.48
+    tentative_guided_max_spread_m: float = 0.28
+    tentative_guided_max_gap_s: float = 0.14
+    tentative_guided_max_pooled_age_s: float = 0.22
+    tentative_guided_max_consecutive: int = 2
+    tentative_guided_competition_distance_m: float = 0.50
 
     @classmethod
     def compensated_movers(cls, strict=False):
@@ -192,6 +217,8 @@ class Track:
         self.confirmed = False
         self.missed_updates = 0
         self.last_association = 'birth'
+        self.last_pooled_t = t
+        self.guided_streak = 0
 
     def predict(self, t):
         dt = max(0.0, min(t - self.t, 0.25))
@@ -223,10 +250,27 @@ class Track:
         self.P = 0.5 * (self.P + self.P.T)
         self.last_t = t
         self.missed_updates = 0
-        self.last_association = ('reacquired' if candidate.get('recovery_only') else 'pooled')
-        self.hits += 1
-        self.good_hits += int(candidate['good'])
-        self.obs.append((t, z.copy(), candidate['good'], candidate['radial'], candidate['current_points']))
+        if candidate.get('tentative_guided_only'):
+            self.last_association = 'tentative_guided'
+            self.guided_streak += 1
+        elif candidate.get('guided_only'):
+            self.last_association = 'kalman_guided'
+            self.guided_streak += 1
+        elif candidate.get('recovery_only'):
+            self.last_association = 'reacquired'
+            self.guided_streak = 0
+        else:
+            self.last_association = 'pooled'
+            self.last_pooled_t = t
+            self.guided_streak = 0
+        # Tentative recovery is a visual/identity measurement only. Do not
+        # inflate hits, strong observations or independent-motion evidence.
+        if not candidate.get('tentative_guided_only'):
+            self.hits += 1
+            self.good_hits += int(candidate['good'])
+        self.obs.append((t, z.copy(), False, float('nan'), 0)
+                        if candidate.get('tentative_guided_only') else
+                        (t, z.copy(), candidate['good'], candidate['radial'], candidate['current_points']))
         self.support = candidate['count']
         self.current_points = candidate['current_points']
         self.support_frames = candidate['frames']
@@ -234,9 +278,12 @@ class Track:
         self.current_point_indices = candidate['point_indices']
         strong = [o for o in self.obs if t - o[0] <= settings.support_window_s
                   and o[4] >= settings.min_fresh_points_for_object]
-        self.confirmed = self.confirmed or (self.hits >= settings.confirm_hits and
-                          t - self.first_t >= settings.min_confirm_age_s and
-                          len(strong) >= settings.min_strong_observations)
+        # A recovery-only observation cannot cross the confirmation boundary;
+        # an actual pooled measurement must provide the confirming evidence.
+        if not candidate.get('recovery_only'):
+            self.confirmed = self.confirmed or (self.hits >= settings.confirm_hits and
+                              t - self.first_t >= settings.min_confirm_age_s and
+                              len(strong) >= settings.min_strong_observations)
 
     def reset_motion_evidence(self):
         """Keep identity, but never reuse old radial readings after an ego outage."""
@@ -258,13 +305,19 @@ class Track:
         # Reacquisition is only for confirmed IDs still within a short gap.
         # Never use these fallback candidates to confirm a tentative track.
         is_recovery = bool(candidate.get('recovery_only', False))
+        tentative_roi = bool(candidate.get('tentative_guided_only', False))
         age_since_match = max(0.0, self.t - self.last_t)
-        if is_recovery and (not self.confirmed or
-                            age_since_match > settings.reacquire_max_gap_s):
+        if tentative_roi:
+            if (self.confirmed or self.hits < settings.tentative_guided_min_pooled_hits or
+                    age_since_match > settings.tentative_guided_max_gap_s or
+                    self.t - self.last_pooled_t > settings.tentative_guided_max_pooled_age_s):
+                return 1e6
+        elif is_recovery and (not self.confirmed or
+                              age_since_match > settings.reacquire_max_gap_s):
             return 1e6
         # Allow a modest, capped extra spatial gate for a confirmed track that
         # missed multiple frames; do not permit room-wide covariance drift.
-        gate = settings.gate_m
+        gate = min(settings.gate_m, settings.tentative_guided_radius_m) if tentative_roi else settings.gate_m
         if (self.confirmed and age_since_match <= settings.reacquire_max_gap_s and
                 self.missed_updates >= 2):
             gate += settings.reacquire_gate_extra_m
@@ -279,7 +332,7 @@ class Track:
         max_md2 = (16.0 if self.confirmed and age_since_match <=
                    settings.reacquire_max_gap_s and self.missed_updates >= 2
                    else 12.0)
-        if md2 > max_md2:
+        if md2 > (9.0 if tentative_roi else max_md2):
             return 1e6
         radial_penalty = 0.0
         if (math.isfinite(self.radial) and math.isfinite(candidate['radial'])
@@ -366,7 +419,8 @@ class Track:
         # Crucial: a recovery-only observation may extend a TRACK for display,
         # but old Doppler support cannot turn that frame into a moving alert.
         has_fresh_motion = (bool(self.obs) and self.obs[-1][2] and
-                            self.last_association != 'reacquired')
+                            self.last_association not in ('reacquired', 'kalman_guided',
+                                                          'tentative_guided'))
         movement = (self.confirmed and has_fresh_motion and
                     age >= settings.moving_min_age_s
                     and t - self.last_t < 0.10
@@ -396,7 +450,10 @@ class Track:
                     trajectory_rms_m=(round(linear_rms, 3) if linear_rms is not None else None),
                     measurement_age_s=round(t - self.last_t, 3),
                     association_kind=(self.last_association if abs(t - self.last_t) < 1e-6
-                                      else 'prediction'))
+                                      else 'prediction'),
+                    guided_recovery_streak=self.guided_streak,
+                    predicted_uncertainty_m=round(float(np.sqrt(max(0.0,
+                        np.linalg.eigvalsh(self.P[:3, :3])[-1]))), 3))
 
 
 class WorldObjectTracker:
@@ -662,11 +719,131 @@ class WorldObjectTracker:
                         matches_recovered += 1
                     else:
                         matches_pooled += 1
+        # v14: If Hungarian (and the v13 cluster-based fallback) did not match a
+        # CONFIRMED track, try a tight search around its Kalman prediction using
+        # CURRENT-frame points only. Never feed these points back as moving votes.
+        # Do not recover through untrusted ego compensation or steal points
+        # already assigned to another track. Restrict recovery to a recent
+        # real pooled match so predictions cannot chase background indefinitely.
+        guided_attempts = guided_matches = guided_rejections = 0
+        claimed = set()
+        if (quality and cfg.reacquire_confirmed_tracks and
+                cfg.kalman_guided_recovery and len(xyz)):
+            for tr in self.tracks:
+                if abs(t - tr.last_t) < 1e-6:
+                    claimed.update(int(j) for j in tr.current_point_indices)
+            order = sorted((tr for tr in self.tracks if tr.confirmed and
+                            abs(t - tr.last_t) > 1e-6),
+                           key=lambda tr: (-tr.hits, tr.id))
+            for tr in order:
+                gap = t - tr.last_t
+                pooled_age = t - tr.last_pooled_t
+                if not (0 <= gap <= cfg.reacquire_max_gap_s and
+                        0 <= pooled_age <= cfg.guided_max_last_pooled_age_s and
+                        tr.guided_streak < cfg.guided_max_consecutive):
+                    continue
+                guided_attempts += 1
+                # Use a bounded covariance-aware radius, not a larger GLOBAL
+                # Hungarian gate; cap prevents unbounded covariance drift.
+                eig = np.linalg.eigvalsh(tr.P[:3, :3])
+                sigma = float(np.sqrt(max(0.0, eig[-1])))
+                radius = min(cfg.guided_radius_cap_m,
+                             max(cfg.guided_radius_floor_m,
+                                 cfg.guided_covariance_scale * sigma))
+                distances = np.linalg.norm(xyz - tr.x[:3], axis=1)
+                ids = np.flatnonzero(distances <= radius)
+                ids = np.asarray([j for j in ids if int(original_indices[j]) not in claimed], dtype=int)
+                if len(ids) < cfg.guided_min_current_points:
+                    guided_rejections += 1
+                    continue
+                # Trim outlier returns using median-centered support; avoids
+                # a sparse chain of wall points pulling the centroid far away.
+                center = np.median(xyz[ids], axis=0)
+                local_dist = np.linalg.norm(xyz[ids] - center, axis=1)
+                ids = ids[local_dist <= cfg.guided_max_spread_m]
+                if len(ids) < cfg.guided_min_current_points:
+                    guided_rejections += 1
+                    continue
+                center = np.median(xyz[ids], axis=0)
+                spread = float(np.percentile(np.linalg.norm(xyz[ids] - center, axis=1), 80))
+                # Reject ambiguous neighborhoods near another confirmed ID.
+                # In multi-target crossings, prefer real Hungarian evidence.
+                if any(other.id != tr.id and other.confirmed and
+                       np.linalg.norm(other.x[:3] - center) < cfg.guided_competition_distance_m
+                       for other in self.tracks):
+                    guided_rejections += 1
+                    continue
+                ob = dict(pos=center, count=int(len(ids)), frames=1,
+                          current_points=int(len(ids)), birth_ok=False,
+                          point_indices=sorted(int(j) for j in original_indices[ids]),
+                          spread=spread, mover_points=0, mover_fraction=0.0,
+                          mover_frames=0, good=False, radial=float('nan'),
+                          recovery_only=True, guided_only=True)
+                # Keep the same prediction covariance gate as normal tracking.
+                if tr.match_cost(ob, cfg) >= 1e5:
+                    guided_rejections += 1
+                    continue
+                tr.correct(ob, t, cfg)
+                claimed.update(ob['point_indices'])
+                guided_matches += 1
+        # v15: Limited prediction-guided support for recently *unconfirmed*
+        # tracks. Use CURRENT compensated points inside a narrow 3D Kalman ROI.
+        # At least one independent-motion seed is required, but this fallback
+        # NEVER creates tracks, increments hits, confirms, or votes for motion.
+        tentative_attempts = tentative_matches = tentative_rejections = 0
+        if (quality and cfg.kalman_guided_recovery and
+                cfg.tentative_guided_recovery and len(xyz) and
+                seed_index_set is not None):
+            pending = sorted((tr for tr in self.tracks if not tr.confirmed and
+                              abs(t - tr.last_t) > 1e-6 and
+                              tr.hits >= cfg.tentative_guided_min_pooled_hits and
+                              tr.guided_streak < cfg.tentative_guided_max_consecutive and
+                              0 <= t - tr.last_t <= cfg.tentative_guided_max_gap_s and
+                              0 <= t - tr.last_pooled_t <= cfg.tentative_guided_max_pooled_age_s),
+                             key=lambda tr: (-tr.hits, tr.id))
+            for tr in pending:
+                tentative_attempts += 1
+                distances = np.linalg.norm(xyz - tr.x[:3], axis=1)
+                ids = np.flatnonzero(distances <= cfg.tentative_guided_radius_m)
+                ids = np.asarray([j for j in ids if int(original_indices[j]) not in claimed], dtype=int)
+                if len(ids) < cfg.tentative_guided_min_current_points:
+                    tentative_rejections += 1
+                    continue
+                center = np.median(xyz[ids], axis=0)
+                local = np.linalg.norm(xyz[ids] - center, axis=1)
+                ids = ids[local <= cfg.tentative_guided_max_spread_m]
+                if len(ids) < cfg.tentative_guided_min_current_points:
+                    tentative_rejections += 1
+                    continue
+                n_seeds = sum(int(original_indices[j]) in seed_index_set for j in ids)
+                if n_seeds < cfg.tentative_guided_min_motion_seeds:
+                    tentative_rejections += 1
+                    continue
+                center = np.median(xyz[ids], axis=0)
+                if any(other.id != tr.id and
+                       np.linalg.norm(other.x[:3] - center) < cfg.tentative_guided_competition_distance_m
+                       for other in self.tracks):
+                    tentative_rejections += 1
+                    continue
+                ob = dict(pos=center, count=int(len(ids)), frames=1,
+                          current_points=int(len(ids)), birth_ok=False,
+                          point_indices=sorted(int(original_indices[j]) for j in ids),
+                          spread=float(np.percentile(np.linalg.norm(xyz[ids]-center,axis=1),80)),
+                          mover_points=n_seeds, mover_fraction=n_seeds/len(ids),
+                          mover_frames=1,good=False,radial=float('nan'),
+                          recovery_only=True,tentative_guided_only=True)
+                if tr.match_cost(ob, cfg) >= 1e5:
+                    tentative_rejections += 1
+                    continue
+                tr.correct(ob, t, cfg)
+                claimed.update(ob['point_indices'])
+                tentative_matches += 1
         births = 0
         for j, ob in enumerate(candidates):
             if j in matched_obs or births >= cfg.max_new_tracks_per_frame:
                 continue
-            if ob.get('recovery_only') or not ob['birth_ok']:
+            if (ob.get('recovery_only') or not ob['birth_ok'] or
+                    any(int(idx) in claimed for idx in ob['point_indices'])):
                 # Still show the raw cluster in the dashboard, but do not
                 # create a persistent "object" from insufficient evidence.
                 continue
@@ -710,6 +887,23 @@ class WorldObjectTracker:
             # Do NOT expose previous-frame matches as current-frame points.
             state['current_point_indices'] = (list(tr.current_point_indices)
                                               if abs(t - tr.last_t) < 1e-6 else [])
+            # Visibility is separate from alert-eligible independent motion.
+            # Weak but FRESH spatial points can be drawn; predicted-only state
+            # is a marker with no fabricated points.
+            fresh = bool(state['current_point_indices'])
+            if not state['confirmed'] and fresh:
+                # A candidate's real current-frame returns are inspectable,
+                # but never counted as a confirmed object or moving alert.
+                state['display_state'] = 'tentative_fresh'
+            elif state['confirmed'] and fresh:
+                state['display_state'] = ('fresh_weak' if
+                    state['association_kind'] in ('reacquired', 'kalman_guided') or
+                    state['status'] not in ('object', 'moving') else 'fresh_supported')
+            elif (state['confirmed'] and not fresh and
+                  state['measurement_age_s'] <= cfg.predicted_display_s):
+                state['display_state'] = 'predicted_only'
+            else:
+                state['display_state'] = 'hidden'
             state.update(lateral_m=round(float(rel[0]), 3),
                          forward_m=round(float(rel[1]), 3),
                          radar_z_m=round(float(rel[2]), 3),
@@ -737,10 +931,16 @@ class WorldObjectTracker:
                     min_object_range_m=cfg.min_range_m,
                     assignment_diagnostics=dict(pooled_matches=matches_pooled,
                         recovery_matches=matches_recovered,
+                        guided_matches=guided_matches,
+                        guided_attempts=guided_attempts,
+                        guided_rejections=guided_rejections,
+                        tentative_guided_matches=tentative_matches,
+                        tentative_guided_attempts=tentative_attempts,
+                        tentative_guided_rejections=tentative_rejections,
                         fallback_candidates=recovery_candidates,
                         gated_pairs=gated_pairs,
                         unmatched_existing_tracks=(track_count_preassignment -
-                                                   matches_pooled - matches_recovered)),
+                                                   matches_pooled - matches_recovered - guided_matches - tentative_matches)),
                     object_count=sum(bool(tr['confirmed'] and tr['current_point_indices']
                                      and tr['distance_m'] >= cfg.min_range_m) for tr in out),
                     coasting_count=sum(t['status'] == 'coasting' for t in out),

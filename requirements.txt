@@ -4,4 +4,3 @@ plotly
 numpy
 scipy
 pandas
-plotlynumpy

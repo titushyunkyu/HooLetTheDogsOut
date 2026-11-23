@@ -29,9 +29,9 @@ a{color:#9bceff}.summary{border:1px solid #365268;border-radius:11px;padding:12p
  <div class="panel"><h2>2 · Compensated Doppler</h2><p>Same XYZ points; gray = fails is_mover, orange = passes. Compensation changes velocity, not XYZ.</p><canvas id="comp" width="620" height="620"></canvas></div>
  <div class="panel"><h2>3 · Compensated moving seeds</h2><p>Orange points provide motion evidence; hybrid mode also retains gray compensated points for spatial clustering.</p><canvas id="mover" width="620" height="620"></canvas></div>
  <div class="panel"><h2>4 · DBSCAN cluster candidates</h2><p>Colored: spatial cluster points (including slow-Doppler members). Hollow: motion seeds. Birth still requires repeated motion seeds.</p><canvas id="dbscan" width="620" height="620"></canvas></div>
- <div class="panel"><h2>5 · Track association</h2><p>Fresh points owned by active tracks. Track IDs are shown; new tracks and Hungarian matches share this view.</p><canvas id="assigned" width="620" height="620"></canvas></div>
+ <div class="panel"><h2>5 · Track association</h2><p>Fresh points owned by active tracks. Track IDs are shown: Hungarian pooled, v13 recovery, and v14 guided current-frame associations may appear.</p><canvas id="assigned" width="620" height="620"></canvas></div>
  <div class="panel"><h2>6 · Kalman filter estimates</h2><p>Predicted/updated track center positions (not additional radar returns). Hollow rings indicate coasting or weak tracks.</p><canvas id="kalman" width="620" height="620"></canvas></div>
- <div class="panel"><h2>7 · Final confirmed objects</h2><p>Only fresh confirmed object points — the same data shown on the main AFTER graph.</p><canvas id="final" width="620" height="620"></canvas></div>
+ <div class="panel"><h2>7 · Final tracked objects</h2><p>Teal supported; yellow weak/recovered; orange verified moving; blue tentative (not alert eligible).</p><canvas id="final" width="620" height="620"></canvas></div>
  <div class="panel"><h2>How to interpret</h2><p>Where the counts fall tells you which part of the pipeline to investigate.</p>
   <div class="guide">If 2 is blocked: check IMU availability and ego-motion quality.<hr>
   If 3 is empty: no motion seeds. Hybrid DBSCAN may still form spatial clusters, but no new track can pass the motion-birth gate.<hr>
@@ -51,7 +51,7 @@ function dot(c,x,y,color,r=3.2,hollow=false){if(!Number.isFinite(x)||!Number.isF
 c.beginPath();c.arc(xpx(x),ypx(y),r,0,2*Math.PI);if(hollow){c.lineWidth=1.8;c.strokeStyle=color;c.stroke()}else{c.fillStyle=color;c.fill()}}
 function idtext(c,x,y,str,color){if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>5||y<0||y>10)return;c.font='bold 13px system-ui';c.fillStyle=color;c.fillText(str,xpx(x)+8,ypx(y)-8)}
 const isarray=Array.isArray;
-function draw(o,decision={}){const pts=o.frame_points||[],rec=o.compensation_debug_points||[],tracks=o.tracks||[],final=o.object_points||[];
+function draw(o,decision={}){const pts=o.frame_points||[],rec=o.compensation_debug_points||[],tracks=o.tracks||[],final=o.object_points||[],tentative=o.tentative_points||[];
  const byidx=new Map(rec.map(p=>[p.point_index,p]));const mover=rec.filter(p=>p.is_mover);const clusters=o.debug_candidates||[];
  let c=base('raw');pts.forEach(p=>dot(c,p[0],p[1],'#82b6fc'));
  c=base('comp');pts.forEach((p,i)=>dot(c,p[0],p[1],byidx.has(i)?(byidx.get(i).is_mover?'#ffb369':'#6d7e8c'):'#39495b'));
@@ -65,18 +65,19 @@ function draw(o,decision={}){const pts=o.frame_points||[],rec=o.compensation_deb
  c=base('kalman');tracks.forEach((tr,j)=>{const color=tr.status==='moving'?'#f4ad67':tr.confirmed?'#84ddcc':'#b1a4ed';
   dot(c,tr.lateral_m,tr.forward_m,color,8,tr.status==='coasting'||tr.status==='weak'||!tr.confirmed);
   idtext(c,tr.lateral_m,tr.forward_m,'#'+tr.id+' '+tr.status+(tr.hits?' ·'+tr.hits:''),color)});
- c=base('final');final.forEach(p=>dot(c,p.xyz[0],p.xyz[1],p.status==='moving'?'#f4ad67':'#80d5cf',4.4));
+ c=base('final');tentative.forEach(p=>dot(c,p.xyz[0],p.xyz[1],'#90a8e9',3.3));final.forEach(p=>dot(c,p.xyz[0],p.xyz[1],p.display_state==='fresh_weak'?'#e9c36c':p.status==='moving'?'#f4ad67':'#80d5cf',4.4));
  const owners=[...new Set(final.map(p=>p.track_id))];owners.forEach(id=>{const pp=final.filter(p=>p.track_id===id);let x=pp.reduce((a,p)=>a+p.xyz[0],0)/pp.length,y=pp.reduce((a,p)=>a+p.xyz[1],0)/pp.length;idtext(c,x,y,'#'+id,'#e2faf6')});
  const assigned=tracks.filter(tr=>(tr.current_point_indices||[]).length>0),confirmed=tracks.filter(tr=>tr.confirmed),quality=!!o.compensation_trusted;
- const vals=[['Raw',pts.length],['Compensated',o.compensated_points??rec.length],['Motion seeds',o.mover_points??mover.length],['Spatial input',o.spatial_input_points??mover.length],['DBSCAN valid',clusters.length],['Birth-ready',clusters.filter(c=>c.birth_ok).length],['Fresh tracks',assigned.length],['Confirmed tracks',confirmed.length],['Final points',final.length]];
+ const vals=[['Raw',pts.length],['Compensated',o.compensated_points??rec.length],['Motion seeds',o.mover_points??mover.length],['Spatial input',o.spatial_input_points??mover.length],['DBSCAN valid',clusters.length],['Birth-ready',clusters.filter(c=>c.birth_ok).length],['Fresh tracks',assigned.length],['Confirmed tracks',confirmed.length],['Fresh confirmed points',final.length],['Tentative points',tentative.length]];
  el('counts').replaceChildren();vals.forEach(([n,v])=>{let a=document.createElement('span');a.className='count';a.textContent=n;let b=document.createElement('b');b.textContent=v;a.append(b);el('counts').append(a)});
  const why= !quality?'COMPENSATION GATE: '+(o.compensation_reason||'untrusted pose / fit'):
- !mover.length?'MOTION SEEDS: no corrected radial speeds exceed threshold; no new tracks can start':
- !clusters.length?'CLUSTER / PERSISTENCE: no spatial candidate survives pooled clustering and spread constraints':
- !assigned.length?'TRACK BIRTH / ASSOCIATION: candidates exist but no track owns current-frame points':
- !final.length?'CONFIRMATION / DISPLAY: tracks exist but none are fresh, strong, confirmed objects':
- 'FINAL OBJECTS PRESENT: the detection pipeline is producing confirmed points';
- el('finding').textContent=why;el('quality').textContent=`Frame ${o.frame_num} · cluster ${o.cluster_input_mode||'?'} · mode ${o.compensation_mode||'?'} · ego ${o.doppler_status||'unknown'} · IMU pose ${o.imu_pose_available?'available':'unavailable'} · trusted ${quality?'YES':'NO'} · compute ${o.compensation_window_ms??'?'}ms · capture lag ${decision.capture_to_process_ms??'?'}ms · IMU tail hold ${o.imu_tail_hold_ms??0}ms · trimmed future frames ${o.imu_trimmed_frames??0} · usable future ${o.effective_future_frames??'?'} · ego speed ${o.ego_speed_m_s??'?'} m/s · mover threshold ${o.mover_threshold_m_s??'?'} m/s · active tracks ${tracks.length} · history candidates ${clusters.length} · rejected spread ${o.rejected_clusters||0} · minimum object range ${o.min_object_range_m??0.45} m · Hungarian pooled ${o.assignment_diagnostics?.pooled_matches??0} / recovery ${o.assignment_diagnostics?.recovery_matches??0} / unmatched ${o.assignment_diagnostics?.unmatched_existing_tracks??0}`;
+ final.length?'FRESH TRACKED POINTS: supported and weak current-frame associations are shown. Only verified motion is alert eligible':
+ tentative.length?'TENTATIVE POINTS: real current-frame returns near a candidate prediction; NOT confirmed and NEVER alert evidence':
+ assigned.length?'ASSOCIATED POINTS: tracks own current-frame returns, but none are confirmed':
+ !mover.length?'MOTION SEEDS: no corrected radial speeds exceed threshold; no NEW moving tracks can start':
+ !clusters.length?'POOLED CLUSTERS: no valid multi-frame candidate. Kalman-guided recovery may still use local points':
+ 'TRACK BIRTH / ASSOCIATION: candidates exist but none are owned by a confirmed track';
+ el('finding').textContent=why;el('quality').textContent=`Frame ${o.frame_num} · cluster ${o.cluster_input_mode||'?'} · mode ${o.compensation_mode||'?'} · ego ${o.doppler_status||'unknown'} · IMU pose ${o.imu_pose_available?'available':'unavailable'} · trusted ${quality?'YES':'NO'} · compute ${o.compensation_window_ms??'?'}ms · capture lag ${decision.capture_to_process_ms??'?'}ms · IMU tail hold ${o.imu_tail_hold_ms??0}ms · trimmed future frames ${o.imu_trimmed_frames??0} · usable future ${o.effective_future_frames??'?'} · ego speed ${o.ego_speed_m_s??'?'} m/s · mover threshold ${o.mover_threshold_m_s??'?'} m/s · active tracks ${tracks.length} · history candidates ${clusters.length} · rejected spread ${o.rejected_clusters||0} · minimum object range ${o.min_object_range_m??0.45} m · Hungarian pooled ${o.assignment_diagnostics?.pooled_matches??0} / cluster recovery ${o.assignment_diagnostics?.recovery_matches??0} / guided ${o.assignment_diagnostics?.guided_matches??0} / guided attempts ${o.assignment_diagnostics?.guided_attempts??0} / tentative guided ${o.assignment_diagnostics?.tentative_guided_matches??0} / unmatched ${o.assignment_diagnostics?.unmatched_existing_tracks??0}`;
  }
 let prev=-1;async function poll(){try{const res=await fetch('/api/latest',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);const d=await res.json();if(d.object_tracking){draw(d.object_tracking,d.alert_decision||{});prev=d.object_tracking.frame_num}else{el('finding').textContent='No processed frame yet; radar / compensation thread may not be running'}}catch(e){el('finding').textContent='Dashboard connection error: '+e.message}}
 ['raw','comp','mover','dbscan','assigned','kalman','final'].forEach(base);poll();setInterval(poll,250);

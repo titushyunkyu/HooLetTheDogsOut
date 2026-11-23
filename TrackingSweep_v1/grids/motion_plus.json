@@ -1,0 +1,6 @@
+{
+  "mover_threshold_m_s": [0.25, 0.35, 0.45],
+  "hybrid_min_mover_points": [2, 3],
+  "hybrid_min_mover_fraction": [0.10, 0.20],
+  "birth_min_current_points": [2, 3]
+}

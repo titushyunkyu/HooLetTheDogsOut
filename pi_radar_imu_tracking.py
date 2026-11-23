@@ -281,6 +281,10 @@ def main():
                     help='hybrid: spatial DBSCAN on all trusted compensated points with motion seeds; movers: legacy moving-points-only baseline')
     ap.add_argument('--confirm-trajectory-motion', action='store_true',
                     help='EXPERIMENTAL: require centroid translation consistent with compensated Doppler before moving-track status; may miss small dogs')
+    ap.add_argument('--no-kalman-guided-recovery', action='store_true',
+                    help='A/B baseline: disable v14 Kalman-neighborhood recovery (keeps v13 cluster reacquisition)')
+    ap.add_argument('--no-tentative-guided-recovery', action='store_true',
+                    help='A/B v14 baseline: keep confirmed Kalman recovery but disable v15 tentative ROI support')
     ap.add_argument('--strict-tracking', action='store_true',
                     help='High-specificity lab preset: multi-frame cluster birth and Doppler-only motion; may miss small or lateral targets')
     args = ap.parse_args()
@@ -341,6 +345,12 @@ def main():
     tracking_settings.max_range_m = 10.0
     tracking_settings.min_range_m = args.min_object_range_m
     tracking_settings.require_motion_displacement = args.confirm_trajectory_motion
+    tracking_settings.kalman_guided_recovery = not args.no_kalman_guided_recovery
+    tracking_settings.tentative_guided_recovery = not args.no_tentative_guided_recovery
+    print('KALMAN GUIDED RECOVERY:', 'OFF (baseline)' if args.no_kalman_guided_recovery else
+          'ON (confirmed and tentative point recovery; no new motion votes)', flush=True)
+    print('TENTATIVE GUIDED RECOVERY:', 'OFF (v14-style)' if args.no_tentative_guided_recovery
+          else 'ON (visual support only, no track confirmation or alerts)',flush=True)
     if args.strict_tracking:
         settings = AlertSettings(min_range_m=args.min_object_range_m,
                                  max_abs_lateral_m=args.alert_lateral_m,

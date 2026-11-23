@@ -1,20 +1,26 @@
-# Local Python virtual environments
+# Local Python environments and caches
 .venv/
+.venv-*/
 venv/
 env/
-
-# Python cache
 __pycache__/
-*.pyc
-
-# Local environment variables
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .env
 
-# Machine-specific VS Code settings
-.vscode/settings.json
-
-# OS files
-.DS_Store
-Thumbs.dbsessions/
-campaign_data/
+# Local editor and OS files
 .vscode/
+.DS_Store
+Thumbs.db
+
+# Generated runs and caches. Existing tracked artifacts remain in Git.
+/sessions/
+/replays/
+/replays_v*/
+/sweep_campaign_results/
+/capstone_sweep_results/
+
+# Local installer and update archives
+*.zip

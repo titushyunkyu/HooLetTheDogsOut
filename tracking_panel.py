@@ -46,7 +46,7 @@ canvas{width:100%;height:auto;display:block;background:#101b28;border:1px solid 
 @media(max-width:850px){.plots{grid-template-columns:1fr}}
 </style></head><body><main>
 <div class="heading">
- <div><h1>Live radar object detection</h1><p>Before / after · raw radar points versus confirmed tracked-object points</p></div>
+ <div><h1>Live radar object detection</h1><p>Before / after · raw points versus fresh supported or weak confirmed tracks</p></div>
  <span class="pill">Recording: <b>OFF by default</b></span>
 </div>
 <div class="alert waiting" id="alert" role="status" aria-live="polite">
@@ -56,7 +56,7 @@ canvas{width:100%;height:auto;display:block;background:#101b28;border:1px solid 
  <span class="stat">Processed frame<b id="frame">—</b></span>
  <span class="stat">Raw radar points<b id="rawCount">—</b></span>
  <span class="stat">Post-comp moving points<b id="moverCount">—</b></span>
- <span class="stat">Final confirmed points<b id="finalCount">—</b></span>
+ <span class="stat">Fresh tracked points<b id="finalCount">—</b></span>
  <span class="stat">Confirmed objects shown<b id="objectCount">—</b></span>
  <span class="stat">Motion compensation<b id="quality">—</b></span>
  <span class="stat">Ignore closer than<b id="nearRange">—</b></span>
@@ -70,11 +70,13 @@ canvas{width:100%;height:auto;display:block;background:#101b28;border:1px solid 
    <span>Dashed line: 8 m alert boundary</span></div>
  </section>
  <section class="panel">
-  <h2>AFTER · Confirmed objects only</h2>
-  <p>Only fresh points belonging to confirmed objects after ego-compensation, is_mover filtering, DBSCAN and tracking.</p>
+  <h2>AFTER · Tracked objects (confidence shown)</h2>
+  <p>Current associated radar points: teal = supported, yellow = weak/recovered, orange = motion verified. Dashed ring = prediction only.</p>
   <div class="canvas-wrap"><canvas id="after" width="620" height="665" aria-label="Tracked object points only, top down"></canvas></div>
   <div class="legend"><span><i class="swatch" style="background:#55ddcf"></i>Confirmed object</span>
-   <span><i class="swatch" style="background:#ffb565"></i>Confirmed moving object</span>
+   <span><i class="swatch" style="background:#ffb565"></i>Verified moving</span>
+   <span><i class="swatch" style="background:#e9c36c"></i>Fresh weak / recovered points (not alert)</span>
+   <span><i class="swatch" style="background:#90a8e9"></i>Tentative matched points (not confirmed / no alert)</span>
    <span>Dashed ring: predicted/coasting ID (NOT a fresh detection)</span>
    <span>Dashed line: 8 m alert boundary</span></div>
   <div id="objects" aria-label="Confirmed object list"></div>
@@ -83,7 +85,7 @@ canvas{width:100%;height:auto;display:block;background:#101b28;border:1px solid 
 <div class="notes">
  <div class="note"><strong>Range:</strong> Both graphs show 0–10 m ahead. The dashed line marks the 8 m alert boundary. Detections beyond 8 m are for preview only; the radar configuration must produce those points for them to appear.</div>
  <div class="note"><strong>IMU:</strong> <span id="imu">Waiting for IMU</span> · <strong>Radar:</strong> <span id="radar">Connecting</span> · <strong>Mode:</strong> <span id="mode">No session saved</span></div>
- <div class="note" id="details">A blank AFTER plot means that no cluster currently satisfies the confirmed-object requirements. It does not imply the radar received no points.</div>
+ <div class="note" id="details">An empty AFTER plot means no confirmed track has associated points in this frame; dashed predictions can remain visible.</div>
 </div>
 </main>
 <script>
@@ -126,16 +128,20 @@ function base(ctx,minObjectRange){
 }
 function dot(ctx,x,y,color,r){if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>5||y<0||y>10)return;
  ctx.fillStyle=color;ctx.beginPath();ctx.arc(xpx(x),ypx(y),r,0,Math.PI*2);ctx.fill();}
-function render(raw,finalPoints,coastingTracks,minObjectRange){
+function render(raw,finalPoints,coastingTracks,minObjectRange,tentativePoints=[]){
  const b=el('before').getContext('2d'),a=el('after').getContext('2d');base(b,minObjectRange);base(a,minObjectRange);
  for(const p of raw||[])if(p.length>=2)dot(b,p[0],p[1],'#79a8f9',3.2);
  for(const p of finalPoints||[])if(p.xyz&&p.xyz.length>=2)
-   dot(a,p.xyz[0],p.xyz[1],p.status==='moving'?'#ffb565':'#55ddcf',4.4);
+   dot(a,p.xyz[0],p.xyz[1],p.display_state==='fresh_weak'?'#e9c36c':p.status==='moving'?'#ffb565':'#55ddcf',4.4);
+ // Fresh candidate points are visually separate and NEVER contribute to alerts.
+ for(const p of tentativePoints||[])if(p.xyz&&p.xyz.length>=2)
+   dot(a,p.xyz[0],p.xyz[1],'#90a8e9',3.3);
+ // Old v12 age>0.25 cutoff is replaced by the configurable v14 display_state.
  // Predict ONLY recent confirmed IDs as a dashed ring; never invent radar
  // returns or count prediction as a fresh object or moving alert.
  for(const tr of coastingTracks||[]){
    const x=Number(tr.lateral_m),y=Number(tr.forward_m),age=Number(tr.measurement_age_s);
-   if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(age)||age<0||age>0.25||Math.abs(x)>5||y<0||y>10||Number(tr.distance_m)<minObjectRange)continue;
+   if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(age)||tr.display_state!=='predicted_only'||Math.abs(x)>5||y<0||y>10||Number(tr.distance_m)<minObjectRange)continue;
    a.strokeStyle='#8aa8bf';a.lineWidth=2;a.setLineDash([4,5]);
    a.beginPath();a.arc(xpx(x),ypx(y),12,0,Math.PI*2);a.stroke();a.setLineDash([]);
    a.fillStyle='#8aa8bf';a.font='11px system-ui';a.fillText('#'+tr.id+' predicted',xpx(x)+15,ypx(y)-9);
@@ -160,7 +166,7 @@ async function update(){try{
  el('alertLabel').textContent=decision?'ALERT '+(active?'ON':'OFF'):'ALERT —';
  el('alertReason').textContent=decision?(decision.reason||decision.state):'Waiting for processed radar frame';
  // Exactly matched frame: before and after must share o.frame_num.
- const raw=o?o.frame_points:(d.points||[]),finalPoints=o?(o.object_points||[]):[];
+ const raw=o?o.frame_points:(d.points||[]),finalPoints=o?(o.object_points||[]):[],tentativePoints=o?(o.tentative_points||[]):[];
  el('frame').textContent=o?o.frame_num:(d.frame_num??'—');
  el('rawCount').textContent=raw.length;
  el('moverCount').textContent=o?(o.mover_points??0):'—';
@@ -169,17 +175,17 @@ async function update(){try{
  el('quality').textContent=o?(o.compensation_trusted?'trusted · '+o.quality:'unverified · '+o.quality):'waiting';
  el('nearRange').textContent=o?(Number(o.min_object_range_m??0.45).toFixed(2)+' m'):'—';
  el('objects').replaceChildren();
- if(o){const tracks=(o.tracks||[]).filter(t=>t.confirmed&&['object','moving'].includes(t.status)&&
+ if(o){const tracks=(o.tracks||[]).filter(t=>t.confirmed&&
     finalPoints.some(p=>p.track_id===t.id));
    for(const tr of tracks){const chip=document.createElement('span');chip.className='track';
-    chip.textContent='#'+tr.id+' · '+tr.status+' · '+tr.distance_m.toFixed(1)+' m';el('objects').appendChild(chip);}}
+    chip.textContent='#'+tr.id+' · '+(tr.display_state==='fresh_weak'?'weak/recovered':tr.status)+' · '+tr.distance_m.toFixed(1)+' m';el('objects').appendChild(chip);}}
  el('details').textContent=(!o)?'Waiting for first processed frame.':
   !o.compensation_trusted?'Compensation is unverified ('+(o.compensation_reason||'no fit')+'); no new moving objects are accepted.':
-  !finalPoints.length?'No fresh confirmed-object points this frame. Dashed rings (if present) are short-lived predictions, NOT detections or alerts.':
-  'Showing only point indices matched to fresh confirmed tracks. Loose clusters, unconfirmed tracks and coasting predictions are hidden.';
+  !finalPoints.length?('No fresh confirmed-object points this frame. '+(tentativePoints.length?'Blue points are TENTATIVE current-frame associations, not confirmed objects or alert evidence. ':'')+'Dashed rings (if present) are short-lived predictions, NOT detections or alerts.'):
+  'Displaying current-frame associated points for confirmed IDs; yellow means weak spatial support, NOT verified motion. Dashed predicted-only IDs never count as detections or alerts.';
  const freshIds=new Set(finalPoints.map(p=>p.track_id));
  const predicted=o?(o.tracks||[]).filter(tr=>tr.confirmed&&!freshIds.has(tr.id)):[];
- render(raw,finalPoints,predicted,Number(o?.min_object_range_m??0.45));
+ render(raw,finalPoints,predicted,Number(o?.min_object_range_m??0.45),tentativePoints);
  }catch(err){el('radar').textContent='Dashboard disconnected: '+err.message;}
 }
 render([],[]);update();setInterval(update,200);

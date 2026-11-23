@@ -28,8 +28,10 @@ add_to_html = original.add_to_html
 handle_api = original.handle_api
 
 
-def select_final_object_points(raw_points, compensated_records, tracks, include_nonmoving=False):
-    """Return ONLY same-frame points owned by fresh confirmed tracks.
+def select_final_object_points(raw_points, compensated_records, tracks, include_nonmoving=False,
+                               include_tentative=False):
+    """Return same-frame points owned by fresh confirmed tracks (unless explicit
+    include_tentative=True for the separate, non-alert candidate overlay).
 
     This is a visualization filter, not an extra detection or alert algorithm.
     Indexes must come from the original radar frame, preserved by the
@@ -40,7 +42,10 @@ def select_final_object_points(raw_points, compensated_records, tracks, include_
     accepted = []
     owned = set()
     for tr in tracks:
-        if not tr.get('confirmed') or tr.get('status') not in ('object', 'moving'):
+        # A weak CONFIRMED track with REAL same-frame points belongs in the
+        # visualizer, even though it is NOT a verified moving target.
+        if not tr.get('confirmed') and not (include_tentative and
+                tr.get('display_state') == 'tentative_fresh'):
             continue
         if float(tr.get('measurement_age_s', 99)) > 0.001:
             continue
@@ -54,6 +59,9 @@ def select_final_object_points(raw_points, compensated_records, tracks, include_
             owned.add(idx)
             accepted.append(dict(point_index=int(idx), track_id=int(tr['id']),
                                  status=tr['status'],
+                                 display_state=tr.get('display_state',
+                                     'fresh_supported' if tr['status'] in ('object', 'moving')
+                                     else 'fresh_weak'),
                                  xyz=[round(float(v), 3) for v in raw_points[idx][:3]],
                                  compensated_doppler_m_s=round(float(comp_by_index[idx]), 3)))
     return accepted
@@ -306,6 +314,14 @@ class TrackingLiveDoppler(original.LiveDoppler):
         tracks['object_points'] = select_final_object_points(
             pts, movers.records, tracks['tracks'],
             include_nonmoving=self.cluster_input == 'hybrid')
+        # Candidate points are genuine current-frame returns, but not verified
+        # objects. Keep them SEPARATE from confirmed object_points / alert logic.
+        tracks['tentative_points'] = select_final_object_points(
+            pts, movers.records,
+            [tr for tr in tracks['tracks'] if not tr.get('confirmed') and
+             tr.get('display_state') == 'tentative_fresh'],
+            include_nonmoving=self.cluster_input == 'hybrid',
+            include_tentative=True)
         tracks['displayed_object_count'] = len({p['track_id'] for p in tracks['object_points']})
         self.shared.update(object_tracking=tracks)
         lag = max(0.0, time.monotonic() - t)

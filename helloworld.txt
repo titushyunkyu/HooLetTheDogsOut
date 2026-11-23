@@ -8,7 +8,18 @@ To run full live demo:
   --imu \
   --imu-hz 25
 
-To run test cases:
+To run test cases (mac):
+./.venv/bin/python \
+  ./ReplayPipeline_v1/replay_pipeline.py \
+  --data-root ./campaign_data \
+  --case 42 \
+  --run 1 \
+  --mode cached-lag \
+  --cluster-input hybrid \
+  --mover-threshold 0.35 \
+  --min-object-range-m 3.5 \
+  --out ./replays_v15 \
+  --open
 
 first run: 
 

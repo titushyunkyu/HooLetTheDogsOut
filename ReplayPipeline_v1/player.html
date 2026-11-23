@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar Pipeline — Offline Frame Replay</title>
+<style>
+  :root{color-scheme:dark;--bg:#0b111b;--panel:#111c2b;--border:#29394e;--text:#ebf3ff;--sub:#9fb1c6;--teal:#40d9b3;--orange:#ffaf57;--blue:#6ab7ff;--yellow:#e8c275;--danger:#f47786}
+  *{box-sizing:border-box} body{background:var(--bg);font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;color:var(--text);margin:0;line-height:1.45} main{max-width:1720px;margin:auto;padding:22px 22px 60px}
+  header{display:flex;justify-content:space-between;align-items:start;gap:24px;margin-bottom:18px;flex-wrap:wrap}
+  h1{font-size:clamp(22px,2vw,32px);font-weight:720;letter-spacing:-.8px;margin:0 0 3px} h2{font-size:15px;margin:0;font-weight:650}
+  p{margin:0} .subtitle{font-size:13px;color:var(--sub)} .pill{display:inline-block;border:1px solid var(--border);background:#152338;border-radius:99px;padding:5px 11px;font-size:12px;color:#bfd2e5}
+  .toolbar{background:#121e2d;border:1px solid var(--border);border-radius:14px;padding:15px 17px;margin-bottom:16px;display:grid;gap:14px}
+  .controlrow{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+  button,select{color:var(--text);background:#1c2c40;border:1px solid #3d536c;border-radius:8px;padding:9px 12px;font-size:13px;cursor:pointer} button:hover,select:hover{border-color:#68afda} button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  button.primary{background:#195e58;border-color:#238578;color:#ecfff9;font-weight:700;min-width:82px}
+  input[type=range]{flex:1;min-width:200px;accent-color:var(--teal)} label{font-size:12px;color:var(--sub)} .readout{font-variant-numeric:tabular-nums;font-size:13px;color:#d1e2f1}
+  .status{display:flex;gap:9px;flex-wrap:wrap;align-items:center} .status span{border:1px solid #31475f;border-radius:8px;background:#15253a;padding:6px 9px;font-size:12px;font-variant-numeric:tabular-nums}
+  .status .good{color:#75e5bc;border-color:#21775c}.status .bad{color:#ff9d9b;border-color:#8e454a}.status .active{background:#543031;color:#fff0ef;border-color:#df6a70}
+  .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.panel{background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow:hidden;min-width:0}
+  .phead{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:13px 13px 5px}
+  .stepnum{color:#65b8ef;font-size:11px;font-weight:800;letter-spacing:.1em} .panel-title{display:flex;align-items:baseline;gap:8px}
+  .metric{font-size:12px;color:#b5d0e9;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .pdesc{padding:0 13px 8px;color:var(--sub);font-size:11px;min-height:31px}
+  canvas{display:block;width:100%;height:275px;background:#0c1826}
+  .footnote{padding:9px 12px 11px;color:#8cacc2;font-size:11px;min-height:31px}
+  .lower{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:14px;margin-top:16px}
+  .detail{background:#121e2d;border:1px solid var(--border);border-radius:12px;padding:15px 17px;min-width:0}
+  .details-list{display:grid;grid-template-columns:repeat(2,1fr);gap:5px 20px;margin-top:12px;font-size:12px;color:#cad8e5;font-variant-numeric:tabular-nums}
+  .detail strong{color:var(--text);font-weight:600}
+  table{border-collapse:collapse;width:100%;font-size:12px;margin-top:9px;font-variant-numeric:tabular-nums} th{text-align:left;color:var(--sub);font-weight:550} td,th{border-bottom:1px solid #2a3a4a;padding:7px 5px} td{color:#deebf7} td small{color:var(--sub)}
+  .legend{display:flex;flex-wrap:wrap;gap:15px;color:var(--sub);font-size:12px;margin-top:14px}.swatch{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
+  .warning{margin-top:14px;color:#a5b8ca;font-size:12px}
+  @media(max-width:1120px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.lower{grid-template-columns:1fr}}
+  @media(max-width:620px){main{padding:14px 10px 35px}.grid{grid-template-columns:1fr}.toolbar{padding:12px}.pdesc{min-height:0}canvas{height:300px}}
+</style>
+</head>
+<body><main>
+<header><div><h1>Radar pipeline replay</h1><p class="subtitle" id="subtitle">Recorded frame-by-frame debug view · same timestamps in all six panels</p></div><div class="status" id="headline"></div></header>
+<section class="toolbar">
+ <div class="controlrow">
+  <button id="first" title="First frame">|◀</button><button id="prev" title="Previous frame (Left Arrow)">◀</button>
+  <button id="play" class="primary" title="Play or pause (Space)">▶ Play</button>
+  <button id="next" title="Next frame (Right Arrow)">▶</button><button id="last" title="Last frame">▶|</button>
+  <label for="speed">Playback</label><select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option selected value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+  <button id="dropout" title="Jump to next frame where final fresh objects disappear">Next dropout</button>
+  <label><input type="checkbox" id="ghost"> Show coasting predictions in final</label>
+ </div>
+ <div class="controlrow"><input id="slider" type="range" min="0" max="100" value="0" step="1" aria-label="Radar frame"><span class="readout" id="frameLabel">Frame —</span></div>
+ <div id="stats" class="status"></div>
+</section>
+<section class="grid" id="plots">
+ <article class="panel"><div class="phead"><div class="panel-title"><span class="stepnum">01</span><h2>Raw radar</h2></div><span class="metric" id="mraw"></span></div><p class="pdesc">Unfiltered positions, colored by raw radial Doppler</p><canvas id="raw"></canvas><div class="footnote">Original point cloud · no motion verdict yet</div></article>
+ <article class="panel"><div class="phead"><div class="panel-title"><span class="stepnum">02</span><h2>Post-IMU compensation</h2></div><span class="metric" id="mcomp"></span></div><p class="pdesc">Orange = passes compensated Doppler threshold; gray = does not</p><canvas id="comp"></canvas><div class="footnote" id="fcomp">Compensated Doppler is a point attribute, not a spatial filter</div></article>
+ <article class="panel"><div class="phead"><div class="panel-title"><span class="stepnum">03</span><h2>DBSCAN clusters</h2></div><span class="metric" id="mdbscan"></span></div><p class="pdesc">Current-frame groups (color); pooled-candidate point centroids (dashed)</p><canvas id="dbscan"></canvas><div class="footnote" id="fdbscan">Pooled candidate rings show current-point centroids, not fitted world centers</div></article>
+ <article class="panel"><div class="phead"><div class="panel-title"><span class="stepnum">04</span><h2>Assignment + Kalman-guided recovery</h2></div><span class="metric" id="massign"></span></div><p class="pdesc">Accepted matches and pre-update prediction → updated track center</p><canvas id="assign"></canvas><div class="footnote">Gold = unassigned candidates; links end at updated Kalman centers</div></article>
+ <article class="panel"><div class="phead"><div class="panel-title"><span class="stepnum">05</span><h2>Kalman tracking</h2></div><span class="metric" id="mkalman"></span></div><p class="pdesc">Predicted vs updated target positions; dashed = coasting / unverified</p><canvas id="kalman"></canvas><div class="footnote">Centers are Kalman state estimates, not additional radar points</div></article>
+ <article class="panel"><div class="phead"><div class="panel-title"><span class="stepnum">06</span><h2>Final tracked objects</h2></div><span class="metric" id="mfinal"></span></div><p class="pdesc">Teal confirmed; yellow weak confirmed; orange verified moving; blue tentative (NOT confirmed); dashed = predicted</p><canvas id="final"></canvas><div class="footnote">Optional dashed predictions never count as fresh detections</div></article>
+</section>
+<div class="legend"><span><i class="swatch" style="background:#ffaf57"></i>Moving-point evidence</span><span><i class="swatch" style="background:#50d9b3"></i>Example track/cluster color</span><span><i class="swatch" style="background:#8597ac"></i>Unselected radar points</span><span>Dashed = prediction / not current observation</span></div>
+<section class="lower"><div class="detail"><h2>Frame diagnosis</h2><div id="diagnosis" style="font-size:13px;margin-top:8px;color:#d9e8f4"></div><div class="details-list" id="metrics"></div></div>
+<div class="detail"><h2>Kalman track states</h2><div style="max-height:250px;overflow:auto"><table><thead><tr><th>ID</th><th>Status</th><th>Association</th><th>Age</th><th>Points</th></tr></thead><tbody id="trackrows"></tbody></table></div></div></section>
+<p class="warning">Engineering replay only: compensated values and tracker associations are recomputed from the original recording. Predictions are explicitly shown as predictions. This does not establish a true moving-person detection, dog classification, or the Raspberry Pi's physical warning latency. Camera/ground-truth labeling is required for accuracy claims.</p>
+</main>
+<script id="replay-data" type="application/json"><!--REPLAY_DATA--></script>
+<script>
+'use strict';
+const DATA=JSON.parse(document.getElementById('replay-data').textContent);
+const F=DATA.frames, M=DATA.meta;
+let at=0,playing=false,speed=1,anchorWall=0,anchorTime=0,raf=0,showGhost=false;
+const S=['raw','comp','dbscan','assign','kalman','final'];
+const $=id=>document.getElementById(id);
+const fmt=(v,n=2)=>Number.isFinite(v)?Number(v).toFixed(n):'—';
+const bound=(x,a,b)=>Math.max(a,Math.min(b,x));
+const cTrack=id=>`hsl(${(id*137.508+110)%360} 80% 65%)`;
+const cGroup=id=>`hsl(${(id*103+172)%360} 82% 62%)`;
+const pointsMap=frame=>frame.raw;
+const lo=-10,hi=10,ymax=10;
+function canvasContext(canvas){const d=window.devicePixelRatio||1,w=canvas.clientWidth,h=canvas.clientHeight;
+ const rw=Math.max(1,Math.round(w*d)),rh=Math.max(1,Math.round(h*d));
+ if(canvas.width!==rw||canvas.height!==rh){canvas.width=rw;canvas.height=rh;}
+ const ctx=canvas.getContext('2d');ctx.setTransform(d,0,0,d,0,0);return [ctx,w,h];}
+function coordinate(w,h){const pad={l:38,r:14,t:14,b:31};const ww=w-pad.l-pad.r,hh=h-pad.t-pad.b;
+ return {X:x=>pad.l+((x-lo)/(hi-lo))*ww,Y:y=>pad.t+((ymax-y)/ymax)*hh,ww,hh,pad};}
+function grid(ctx,w,h,m){ctx.clearRect(0,0,w,h);ctx.fillStyle='#0c1826';ctx.fillRect(0,0,w,h);
+ ctx.fillStyle='#90a9c0';ctx.strokeStyle='#20344a';ctx.lineWidth=.7;ctx.font='10px ui-monospace,monospace';
+ for(let x=-10;x<=10;x+=2){let px=m.X(x);ctx.beginPath();ctx.moveTo(px,m.Y(10));ctx.lineTo(px,m.Y(0));ctx.stroke();ctx.fillText(String(x),px-7,m.Y(0)+18);}
+ for(let y=0;y<=10;y+=2){let py=m.Y(y);ctx.beginPath();ctx.moveTo(m.X(-10),py);ctx.lineTo(m.X(10),py);ctx.stroke();ctx.fillText(String(y),7,py+4);}
+ ctx.setLineDash([5,5]);ctx.strokeStyle='#537594';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(m.X(0),m.Y(10));ctx.lineTo(m.X(0),m.Y(0));ctx.stroke();
+ ctx.strokeStyle='#d09b58';ctx.beginPath();ctx.moveTo(m.X(-10),m.Y(8));ctx.lineTo(m.X(10),m.Y(8));ctx.stroke();
+ ctx.strokeStyle='#778eab';let r=M.min_range;ctx.beginPath();ctx.moveTo(m.X(-10),m.Y(r));ctx.lineTo(m.X(10),m.Y(r));ctx.stroke();ctx.setLineDash([]);
+ ctx.font='10px system-ui';ctx.fillStyle='#caa574';ctx.fillText('8m',m.X(10)-25,m.Y(8)-5);ctx.fillStyle='#8c9cae';ctx.fillText(`${fmt(r,1)}m min`,m.X(10)-63,m.Y(r)-5);
+ ctx.fillStyle='#eaf2ff';ctx.fillRect(m.X(0)-2,m.Y(0)-4,4,4);ctx.fillStyle='#a5bbcd';ctx.fillText('lateral (m)',m.X(0)-26,h-5);
+}
+function dot(ctx,m,x,y,color,r=3,opacity=1){if(x===null||y===null||!Number.isFinite(x)||!Number.isFinite(y)||y<0||y>10||x<lo||x>hi)return;
+ ctx.globalAlpha=opacity;ctx.fillStyle=color;ctx.beginPath();ctx.arc(m.X(x),m.Y(y),r,0,2*Math.PI);ctx.fill();ctx.globalAlpha=1;}
+function line(ctx,m,a,b,color,dash=false,width=1.5){if(!a||!b||a.some(v=>v==null)||b.some(v=>v==null))return;
+ ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash?[4,4]:[]);
+ ctx.beginPath();ctx.moveTo(m.X(a[0]),m.Y(a[1]));ctx.lineTo(m.X(b[0]),m.Y(b[1]));ctx.stroke();ctx.setLineDash([]);}
+function center(ctx,m,xy,color,label,{dashed=false,ring=7}={}){if(!xy||xy.some(v=>v==null))return;
+ const x=m.X(xy[0]),y=m.Y(xy[1]);ctx.lineWidth=1.7;ctx.strokeStyle=color;ctx.setLineDash(dashed?[4,4]:[]);ctx.beginPath();ctx.arc(x,y,ring,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
+ ctx.font='bold 11px system-ui';ctx.fillStyle=color;ctx.fillText(label,x+ring+3,y-4);}
+function stageDraw(stage,frame){const canvas=$(stage),[ctx,w,h]=canvasContext(canvas);const m=coordinate(w,h);grid(ctx,w,h,m);
+ const raw=frame.raw;
+ if(stage==='raw'){
+  for(const p of raw)dot(ctx,m,p[0],p[1],Math.abs(p[2])>0.35?'#f5ac5a':'#6ea9d4',3,0.88);
+ } else if(stage==='comp'){
+  const valid=new Set(frame.comp.map(p=>p[0]));for(let i=0;i<raw.length;i++)if(!valid.has(i))dot(ctx,m,raw[i][0],raw[i][1],'#374457',2,0.5);
+  for(const p of frame.comp){const r=raw[p[0]];if(r)dot(ctx,m,r[0],r[1],p[2]?'#ffa64e':'#8595ab',p[2]?3.6:2.8,p[2]?1:0.67);}
+ } else if(stage==='dbscan'){
+  for(const p of raw)dot(ctx,m,p[0],p[1],'#55687e',2.0,0.23);
+  frame.clusters.forEach((c,i)=>{c.members.forEach(j=>{let p=raw[j];if(p)dot(ctx,m,p[0],p[1],cGroup(i),3.4,.95)});center(ctx,m,c.center,cGroup(i),`C${i+1}`,{ring:6});});
+  // White dashed rings represent CURRENT-FRAME POINT CENTROIDS of pooled
+  // candidates, not their actual world-coordinate pooled fitting centers.
+  frame.candidates.forEach((c,i)=>{if(c.center[0]!==null&&c.center[1]!==null)
+    center(ctx,m,c.center,'#e8e1a2',`P${i+1}`,{ring:10,dashed:true});});
+ } else if(stage==='assign'){
+  for(const p of raw)dot(ctx,m,p[0],p[1],'#4c6179',1.8,.20);
+  const assigned=new Set(frame.assignments.flatMap(a=>a.members));
+  frame.candidates.forEach(c=>{if(c.members.some(i=>assigned.has(i)))return;
+    c.members.forEach(j=>{let p=raw[j];if(p)dot(ctx,m,p[0],p[1],'#c69b5f',3,.73)});
+    center(ctx,m,c.center,'#c6a16c',c.recovery?'R?':'?',{ring:5,dashed:true});});
+  frame.assignments.forEach(a=>{const color=cTrack(a.track);a.members.forEach(j=>{let p=raw[j];if(p)dot(ctx,m,p[0],p[1],color,3.4,1)});
+    if(a.from)line(ctx,m,a.from,a.to,color,a.method!=='pooled',1.8);
+    center(ctx,m,a.to,color,`#${a.track}${a.method==='reacquired'?' R':a.method==='kalman_guided'?' K':a.method==='tentative_guided'?' T':''}`,{ring:8});});
+ } else if(stage==='kalman'){
+  for(const p of raw)dot(ctx,m,p[0],p[1],'#516783',1.7,.13);
+  for(const t of frame.tracks){const color=t.confirmed?cTrack(t.id):'#a1a8b6';
+    for(let i=1;i<t.trail.length;i++)line(ctx,m,t.trail[i-1],t.trail[i],color,false,.75);
+    if(t.pred)center(ctx,m,t.pred,'#95a8ba',``,{ring:8,dashed:true});
+    if(t.pred)line(ctx,m,t.pred,t.xy,color,t.method==='prediction',1);
+    center(ctx,m,t.xy,color,`#${t.id}`,{ring:t.confirmed?8:6,dashed:!t.fresh});}
+ } else if(stage==='final'){
+  for(const t of frame.tentative||[]){t.members.forEach(i=>{let p=raw[i];if(p)dot(ctx,m,p[0],p[1],'#90a8e9',2.9,.72)});
+    center(ctx,m,t.xy,'#90a8e9',`#${t.id} tentative`,{dashed:true,ring:8});}
+  for(const t of frame.final){let color=t.display==='fresh_weak'?'#e9c36c':t.status==='moving'?'#ffaf57':cTrack(t.id);
+    t.members.forEach(i=>{let p=raw[i];if(p)dot(ctx,m,p[0],p[1],color,3.5,.94)});
+    center(ctx,m,t.xy,color,`#${t.id} ${t.status==='moving'?'MOV':''}`,{ring:9});}
+  if(showGhost){for(const t of frame.tracks){if(t.display!=='predicted_only')continue;center(ctx,m,t.xy,'#7e98ad',`#${t.id} predicted`,{dashed:true,ring:9});}}
+ }
+}
+function diagnosis(f){const c=f.counts;
+ if(!f.trusted)return `Compensation not trusted (${f.quality}${f.reason?': '+f.reason:''}). No new motion-supported track update is allowed.`;
+ if(c.matches>0 && c.confirmed>0)return `${c.matches} assignment(s) including guided recovery; ${c.confirmed} fresh confirmed tracked object(s) displayed. Yellow points are weak spatial support, NOT verified motion.`;
+ if(c.matches>0 && c.tentative>0)return `${c.matches} assignment(s); ${c.tentative} tentative track(s) have REAL current-frame points, but are not confirmed or alert-eligible.`;
+ if(c.matches>0)return `${c.matches} assignment(s), but no confirmed object has current associated points. Check whether tracks remain tentative or no same-frame points were linked.`;
+ if(c.candidates>0 && c.kalman>0)return `There are ${c.candidates} pooled candidates and ${c.kalman} Kalman track(s), but no accepted Hungarian match. Inspect gated-pair and unmatched-track counts.`;
+ if(c.candidates>0)return `${c.candidates} multi-frame candidates exist, but no association was accepted yet. New track births require additional support.`;
+ if(c.dbscan>0)return `${c.dbscan} instantaneous DBSCAN group(s), but no valid history-pooled candidate for Hungarian assignment. Check pooled frame/point support.`;
+ if(c.moving>0)return `${c.moving} compensated motion seeds exist, but no current-frame spatial cluster passed DBSCAN. Check range, density and point geometry.`;
+ if(c.comp>0)return `Compensation produced ${c.comp} corrected points, but none passed the ${fmt(M.threshold)} m/s motion-seed threshold.`;
+ return `No usable compensated points in this frame. Check raw input, compensation alignment and frame quality.`;
+}
+function updateInfo(f){$('frameLabel').textContent=`Frame ${at+1}/${F.length} · Radar #${f.fn} · t=${fmt(f.t)}s`;
+ $('slider').value=at;
+ $('stats').innerHTML=`<span class="${f.trusted?'good':'bad'}">ego ${f.quality} · ${f.trusted?'TRUSTED':'UNTRUSTED'}</span><span>ego speed ${fmt(f.ego_speed)} m/s</span><span>σ ${fmt(f.sigma)} m/s</span><span>moving seeds ${f.counts.moving}/${f.counts.comp}</span><span>pooled ${f.counts.candidates}</span><span>unmatched ${f.diag.unmatched_existing_tracks||0}</span><span class="${f.alert?'active':''}">${f.alert?'ALERT ON':'alert off'}</span>`;
+ [['mraw',`${f.counts.raw} pts`],['mcomp',`${f.counts.moving}/${f.counts.comp} moving`],['mdbscan',`${f.counts.dbscan} groups`],['massign',`${f.counts.matches}/${f.counts.candidates} matched`],['mkalman',`${f.counts.kalman} tracks`],['mfinal',`${f.counts.confirmed} confirmed · ${f.counts.tentative||0} tentative`]].forEach(([id,v])=>$(id).textContent=v);
+ $('diagnosis').textContent=diagnosis(f);
+ $('metrics').innerHTML=`<div>Frame quality: <strong>${f.quality}</strong></div><div>Compensated points: <strong>${f.counts.comp}</strong></div><div>Pooled matches: <strong>${f.diag.pooled_matches||0}</strong></div><div>Cluster recovery: <strong>${f.diag.recovery_matches||0}</strong></div><div>Kalman guided: <strong>${f.diag.guided_matches||0}</strong></div><div>Gated pairs: <strong>${f.diag.gated_pairs||0}</strong></div><div>Unmatched existing tracks: <strong>${f.diag.unmatched_existing_tracks||0}</strong></div><div>Final moving: <strong>${f.final.filter(t=>t.status==='moving').length}</strong></div><div>Alert: <strong>${f.alert?'ON':'off'}</strong></div>`;
+ $('trackrows').replaceChildren();for(const t of f.tracks){let row=document.createElement('tr');[String(t.id),t.status,t.method,fmt(t.meas_age)+'s',String(t.members.length)].forEach(val=>{const td=document.createElement('td');td.textContent=val;row.append(td)});$('trackrows').appendChild(row);}
+ if(!f.tracks.length){$('trackrows').innerHTML='<tr><td colspan="5">No active Kalman tracks in this frame</td></tr>';}
+}
+function render(){const f=F[at];for(const s of S)stageDraw(s,f);updateInfo(f);}
+function seek(i){at=bound(i,0,F.length-1);if(playing){anchorWall=performance.now();anchorTime=F[at].t;}render();}
+function toggle(){playing=!playing;$('play').textContent=playing?'Ⅱ Pause':'▶ Play';if(playing){if(at>=F.length-1)at=0;anchorWall=performance.now();anchorTime=F[at].t;raf=requestAnimationFrame(tick);}else{cancelAnimationFrame(raf);}}
+function tick(now){if(!playing)return;let target=anchorTime+(now-anchorWall)/1000*speed;let i=at;while(i+1<F.length&&F[i+1].t<=target)i++;
+ if(i!==at){at=i;render();}if(at===F.length-1){playing=false;$('play').textContent='▶ Play';return;}raf=requestAnimationFrame(tick);}
+$('play').onclick=toggle;$('first').onclick=()=>seek(0);$('last').onclick=()=>seek(F.length-1);
+$('prev').onclick=()=>seek(at-1);$('next').onclick=()=>seek(at+1);$('slider').oninput=e=>seek(+e.target.value);
+$('speed').onchange=e=>{speed=+e.target.value;if(playing){anchorWall=performance.now();anchorTime=F[at].t;}};
+$('ghost').onchange=e=>{showGhost=e.target.checked;render()};
+$('dropout').onclick=()=>{for(let i=at+1;i<F.length;i++){if(F[i].final.length===0 && F[i-1].final.length>0){seek(i);return;}}alert('No later transition from fresh confirmed objects to an empty final plot.');};
+document.addEventListener('keydown',e=>{if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT')return;
+ if(e.key==='ArrowRight'){seek(at+1);e.preventDefault()}else if(e.key==='ArrowLeft'){seek(at-1);e.preventDefault()}else if(e.code==='Space'){toggle();e.preventDefault()}});
+let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(render,90)});
+$('subtitle').textContent=`${M.recording}  ·  ${M.mode} compensation  ·  ${M.cluster_input} clustering  ·  ${F.length} synchronized processed frames`;
+$('headline').innerHTML=`<span class="pill">mover threshold ${fmt(M.threshold)} m/s</span><span class="pill">ignore inside ${fmt(M.min_range,1)} m</span><span class="pill">${M.config_id===null?'baseline':`sweep config #${M.config_id}`}</span>`;
+$('slider').max=F.length-1;
+render();
+</script>
+</body>
+</html>
