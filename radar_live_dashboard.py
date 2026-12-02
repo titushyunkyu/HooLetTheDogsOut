@@ -31,65 +31,627 @@ try:
 except ImportError:
     serial = None
 
-HTML = r'''<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>HooLetTheDogsOut — Live Radar</title>
-<style>
-:root{color-scheme:dark;font-family:system-ui,Arial}body{background:#101720;color:#edf4fc;margin:0;padding:22px}
-main{max-width:1190px;margin:auto}h1{margin:0 0 6px;font-size:25px}p{color:#b5c2cf;margin:0 0 16px}
-.stat{display:flex;flex-wrap:wrap;gap:9px;margin:10px 0 18px}.stat span{background:#202d39;padding:9px 13px;border-radius:8px;font-size:13px}
-.plots{display:grid;grid-template-columns:1fr 1fr;gap:18px}.panel{background:#19232e;border-radius:12px;padding:12px;min-width:0}
-.panel h3{margin:2px 0 10px;font-weight:600;font-size:16px}.panel canvas{width:100%;aspect-ratio:1.25;display:block}
-footer{color:#9caebf;margin-top:15px;font-size:13px}.legend{display:inline-block;width:115px;height:10px;
-background:linear-gradient(90deg,#3c8dff,#f3f3f3,#ed6e61);border-radius:10px;margin:0 7px}
-@media(max-width:800px){.plots{grid-template-columns:1fr}} </style></head>
-<body><main><h1>Live radar point cloud</h1>
-<p>Raw detected points (not TI tracked objects) · newest available frame · hover for XYZ and Doppler</p>
-<div class="stat"><span id="status">Connecting...</span><span id="frame">Frame: —</span>
-<span id="num">Points: —</span><span id="total">Recorded: —</span><span id="drops">Bad frames: —</span></div>
-<div class="plots">
-<div class="panel"><h3>Top-down · X / Y</h3><canvas id="xy" width="560" height="450"></canvas></div>
-<div class="panel"><h3>Side view · Y / Z</h3><canvas id="yz" width="560" height="450"></canvas></div>
-</div><footer>Blue: negative radial Doppler <i class="legend"></i> Red: positive radial Doppler ·
-Colors clipped at ±3 m/s. Display refresh ~5 Hz; recording runs at radar frame rate.
-<br>Coordinates are relative to the radar, not corrected using IMU data yet.</footer>
-</main>
-<script>
-const pts={xy:[],yz:[]};let dataset=[];let frame=-1;
-const dims={xy:{a:0,b:1,aMin:-5,aMax:5,bMin:0,bMax:8,labelA:'X (m)',labelB:'Forward Y (m)'},
-            yz:{a:1,b:2,aMin:0,aMax:8,bMin:-3,bMax:3,labelA:'Forward Y (m)',labelB:'Z (m)'}};
-function dopplerColor(v){v=Math.max(-3,Math.min(3,v));
- if(v<0){let t=(v+3)/3;return `rgb(${Math.round(60+180*t)},${Math.round(141+100*t)},${Math.round(255-15*t)})`;}
- let t=v/3;return `rgb(${Math.round(240-4*t)},${Math.round(241-131*t)},${Math.round(240-143*t)})`;}
-function draw(name){const c=document.getElementById(name),ctx=c.getContext('2d'),d=dims[name];
- const w=c.width,h=c.height,L=60,R=18,T=24,B=44;const px=(x)=>L+(x-d.aMin)/(d.aMax-d.aMin)*(w-L-R);
- const py=(y)=>h-B-(y-d.bMin)/(d.bMax-d.bMin)*(h-T-B);
- ctx.fillStyle='#19232e';ctx.fillRect(0,0,w,h);
- ctx.strokeStyle='#3c4a57';ctx.lineWidth=1;ctx.font='12px system-ui';ctx.fillStyle='#c5d0dd';
- for(let i=0;i<=5;i++){let a=d.aMin+i*(d.aMax-d.aMin)/5,b=d.bMin+i*(d.bMax-d.bMin)/5;
-  ctx.beginPath();ctx.moveTo(px(a),T);ctx.lineTo(px(a),h-B);ctx.moveTo(L,py(b));ctx.lineTo(w-R,py(b));ctx.stroke();
-  ctx.fillText(a.toFixed(1),px(a)-14,h-B+20);ctx.fillText(b.toFixed(1),12,py(b)+4);}
- ctx.fillText(d.labelA,w/2-22,h-8);ctx.fillText(d.labelB,8,13);
- if(name==='xy'){ctx.fillStyle='#f0f3f5';ctx.beginPath();ctx.moveTo(px(0),py(0)-8);ctx.lineTo(px(0)-7,py(0)+1);ctx.lineTo(px(0)+7,py(0)+1);ctx.fill();}
- pts[name]=[];
- for(const p of dataset){const a=p[d.a],b=p[d.b];if(a<d.aMin||a>d.aMax||b<d.bMin||b>d.bMax)continue;
-  const x=px(a),y=py(b);ctx.fillStyle=dopplerColor(p[3]);ctx.beginPath();ctx.arc(x,y,3.4,0,2*Math.PI);ctx.fill();pts[name].push({x,y,p});}
-}
-function hover(name,event){const c=event.target,rect=c.getBoundingClientRect(),x=(event.clientX-rect.left)*c.width/rect.width,
- y=(event.clientY-rect.top)*c.height/rect.height;let best=null,dist=100;
- for(const v of pts[name]){let k=(v.x-x)**2+(v.y-y)**2;if(k<dist){dist=k;best=v.p;}}
- c.title=best?`X ${best[0].toFixed(2)}m, Y ${best[1].toFixed(2)}m, Z ${best[2].toFixed(2)}m, Doppler ${best[3].toFixed(2)}m/s, SNR ${best[4].toFixed(2)}`:'';}
-for(const name of ['xy','yz'])document.getElementById(name).addEventListener('mousemove',e=>hover(name,e));
-async function refresh(){try{const res=await fetch('/api/latest',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);
-const data=await res.json();document.getElementById('status').textContent=data.error?('Error: '+data.error):data.running?'Radar connected':'Waiting for radar';
-document.getElementById('frame').textContent='Frame: '+(data.frame_num??'—');
-document.getElementById('num').textContent='Points in latest frame: '+data.points.length;
-document.getElementById('total').textContent='Frames: '+data.total_frames+' · points: '+data.total_points;
-document.getElementById('drops').textContent='Malformed: '+data.invalid_frames+' · missing: '+data.missing_frames;
-if(frame!==data.frame_num){frame=data.frame_num;dataset=data.points;draw('xy');draw('yz');}
-}catch(e){document.getElementById('status').textContent='Disconnected: '+e.message;}}
-draw('xy');draw('yz');refresh();setInterval(refresh,200);
-</script></body></html>'''
+HTML = r'''<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live radar point cloud</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --page: #f5f6f8;
+      --surface: #ffffff;
+      --ink: #202630;
+      --muted: #495667;
+      --line: #ccd3dc;
+      --grid: #dce2e9;
+      --axis: #727e8b;
+      --focus: #1758aa;
+      --negative: #205d9e;
+      --positive: #a63b31;
+      --zero: #687584;
+      --ok: #216449;
+      --warn: #82530d;
+      --bad: #a12d34;
+      --button-hover: #edf0f4;
+      font-family: system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page: #12151a;
+        --surface: #1a1f26;
+        --ink: #edf0f5;
+        --muted: #b7c1ce;
+        --line: #424d5a;
+        --grid: #303a46;
+        --axis: #8a97a7;
+        --focus: #8ab9fb;
+        --negative: #83b9f5;
+        --positive: #fa9a8d;
+        --zero: #b0bac9;
+        --ok: #7cd5af;
+        --warn: #f3c77c;
+        --bad: #ff9ca2;
+        --button-hover: #292f38;
+      }
+    }
+    @media (forced-colors: active) {
+      :root {
+        --surface: Canvas;
+        --ink: CanvasText;
+        --muted: CanvasText;
+        --grid: GrayText;
+        --axis: CanvasText;
+        --focus: Highlight;
+        --negative: CanvasText;
+        --positive: CanvasText;
+        --zero: CanvasText;
+      }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--page); color: var(--ink); }
+    main { max-width: 80rem; margin-inline: auto; padding: 1.5rem clamp(.75rem, 3vw, 2rem) 2rem; }
+    h1, h2, h3, p, dl, dd, figure { margin: 0; }
+    h1 { font-size: 1.625rem; line-height: 1.22; letter-spacing: -.02em; }
+    h2, h3 { font-size: 1rem; line-height: 1.35; }
+    p, footer { color: var(--muted); font-size: .875rem; line-height: 1.5; }
+    button, input { font: inherit; color: inherit; }
+    button, input[type="number"] {
+      min-height: 2.75rem;
+      border: 1px solid var(--line);
+      border-radius: .25rem;
+      background: var(--surface);
+    }
+    button { padding-inline: .8rem; font-weight: 600; cursor: pointer; }
+    button:hover:enabled { background: var(--button-hover); }
+    button:disabled, input:disabled { color: var(--muted); opacity: .6; cursor: default; }
+    :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .page-header, .view-controls, .inspector-header, .picker {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .625rem 1rem;
+    }
+    .page-header, .inspector-header { justify-content: space-between; }
+    .page-header p { margin-block-start: .3rem; }
+    .connection {
+      display: inline-flex;
+      align-items: center;
+      gap: .45rem;
+      color: var(--muted);
+      font-size: .875rem;
+      font-weight: 600;
+    }
+    .connection::before {
+      content: "";
+      flex: none;
+      width: .5rem;
+      height: .5rem;
+      border: 1px solid currentColor;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .connection[data-state="ready"] { color: var(--ok); }
+    .connection[data-state="stale"] { color: var(--warn); }
+    .connection[data-state="error"] { color: var(--bad); }
+    .feed-detail { margin-block-start: .5rem; overflow-wrap: anywhere; }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      margin-block: 1.25rem 1rem;
+      border-block: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .metrics > div { padding: .6rem .85rem; border-inline-end: 1px solid var(--line); }
+    .metrics > div:last-child { border-inline-end: 0; }
+    dt { color: var(--muted); font-size: .8125rem; line-height: 1.35; }
+    dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .metrics dd { margin-block-start: .2rem; font-size: 1.125rem; font-weight: 600; }
+    .metric-warning { color: var(--warn); }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .25rem .9rem;
+      margin-block-end: .65rem;
+      color: var(--muted);
+      font-size: .8125rem;
+      line-height: 1.4;
+    }
+    .legend strong { color: var(--ink); }
+    .key { display: inline-flex; align-items: center; gap: .35rem; }
+    .key::before { content: ""; flex: none; width: .625rem; height: .625rem; }
+    .key-negative::before { background: var(--negative); clip-path: polygon(0 12%, 100% 12%, 50% 100%); }
+    .key-zero::before { background: var(--zero); border-radius: 50%; }
+    .key-positive::before { background: var(--positive); clip-path: polygon(50% 0, 100% 88%, 0 88%); }
+    .plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .875rem; }
+    .panel { min-width: 0; border: 1px solid var(--line); border-radius: .375rem; background: var(--surface); }
+    .panel > h2, .panel > h3 { padding: .7rem .85rem; border-block-end: 1px solid var(--grid); }
+    .plot { position: relative; }
+    canvas { display: block; width: 100%; height: auto; }
+    .plot canvas {
+      height: clamp(15rem, 31vw, 23rem);
+      border-radius: 0 0 .3125rem .3125rem;
+    }
+    .plot canvas[data-has-points="true"] { cursor: crosshair; }
+    .plot-message {
+      position: absolute;
+      inset-block-start: 17%;
+      inset-inline: 1.75rem;
+      text-align: center;
+      pointer-events: none;
+    }
+    .plot-message span { padding: .2rem .4rem; background: var(--surface); }
+    .inspector { margin-block-start: .875rem; padding: .75rem .85rem; }
+    .picker { gap: .5rem; font-size: .875rem; }
+    .picker input { width: 5rem; padding-inline: .5rem; font-variant-numeric: tabular-nums; }
+    #point-count { color: var(--muted); white-space: nowrap; }
+    .point-values {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: .625rem;
+      margin-block-start: .65rem;
+      padding-block-start: .65rem;
+      border-block-start: 1px solid var(--grid);
+    }
+    .point-values dd { margin-block-start: .15rem; font-weight: 600; }
+    footer { margin-block-start: .65rem; }
+    @media (max-width: 46rem) {
+      .plots { grid-template-columns: 1fr; }
+      .plot canvas { height: clamp(15rem, 63vw, 21rem); }
+      .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .metrics > div:nth-child(3n) { border-inline-end: 0; }
+      .metrics > div:nth-child(n+4) { border-block-start: 1px solid var(--line); }
+      .point-values { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 23rem) {
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .metrics > div:nth-child(3n) { border-inline-end: 1px solid var(--line); }
+      .metrics > div:nth-child(2n) { border-inline-end: 0; }
+      .metrics > div:nth-child(n+3) { border-block-start: 1px solid var(--line); }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <div>
+        <h1>Radar point cloud</h1>
+        <p>Raw returns in radar coordinates</p>
+      </div>
+      <div class="view-controls">
+        <span id="status" class="connection" role="status">Connecting</span>
+        <button id="pause" type="button" disabled>Pause view</button>
+      </div>
+    </header>
+    <p id="feed-detail" class="feed-detail" role="status" hidden></p>
+
+    <dl class="metrics" aria-label="Radar frame and capture counts">
+      <div><dt>Frame shown</dt><dd id="frame">–</dd></div>
+      <div><dt>Points in frame</dt><dd id="num">–</dd></div>
+      <div><dt>Received frames</dt><dd id="total-frames">–</dd></div>
+      <div><dt>Received points</dt><dd id="total-points">–</dd></div>
+      <div><dt>Malformed frames</dt><dd id="invalid">–</dd></div>
+      <div><dt>Missing frames</dt><dd id="missing">–</dd></div>
+    </dl>
+
+    <div class="legend" role="group" aria-label="Radial Doppler legend">
+      <strong>Radial Doppler</strong>
+      <span class="key key-negative">Negative</span>
+      <span class="key key-zero">Zero</span>
+      <span class="key key-positive">Positive</span>
+      <span>Marker size scales up to 3 m/s.</span>
+    </div>
+    <div class="plots">
+      <figure class="panel">
+        <h2 id="xy-heading">Top view · X/Y</h2>
+        <div class="plot">
+          <canvas id="xy" role="img" aria-labelledby="xy-heading" aria-describedby="xy-description point-help">
+            Top view of the radar returns. Use the point inspector for exact values.
+          </canvas>
+          <p id="xy-message" class="plot-message"><span>Waiting for a frame</span></p>
+        </div>
+        <span id="xy-description" class="visually-hidden">Lateral X is horizontal, forward Y is vertical. Both axes are in meters.</span>
+      </figure>
+      <figure class="panel">
+        <h2 id="yz-heading">Side view · Y/Z</h2>
+        <div class="plot">
+          <canvas id="yz" role="img" aria-labelledby="yz-heading" aria-describedby="yz-description point-help">
+            Side view of the radar returns. Use the point inspector for exact values.
+          </canvas>
+          <p id="yz-message" class="plot-message"><span>Waiting for a frame</span></p>
+        </div>
+        <span id="yz-description" class="visually-hidden">Forward Y is horizontal, height Z is vertical. Both axes are in meters.</span>
+      </figure>
+    </div>
+
+    <section class="panel inspector" aria-labelledby="inspector-heading">
+      <div class="inspector-header">
+        <div>
+          <h2 id="inspector-heading">Point inspector</h2>
+          <p id="point-help">Hover to preview. Select on a plot or enter a point number to hold the frame.</p>
+        </div>
+        <form id="point-picker" class="picker">
+          <label for="point-number">Point</label>
+          <input id="point-number" type="number" min="1" step="1" inputmode="numeric"
+            aria-describedby="point-count" required disabled>
+          <span id="point-count">of –</span>
+          <button id="point-submit" type="submit" disabled>Inspect</button>
+        </form>
+      </div>
+      <dl class="point-values" aria-label="Point measurements">
+        <div><dt>X (m)</dt><dd id="point-x">–</dd></div>
+        <div><dt>Y (m)</dt><dd id="point-y">–</dd></div>
+        <div><dt>Z (m)</dt><dd id="point-z">–</dd></div>
+        <div><dt>Doppler (m/s)</dt><dd id="point-doppler">–</dd></div>
+        <div><dt>SNR (TI units)</dt><dd id="point-snr">–</dd></div>
+      </dl>
+      <p id="point-announcement" class="visually-hidden" role="status"></p>
+    </section>
+
+    <footer>Display updates about 5 times per second. Hardware capture runs at radar frame rate.</footer>
+    <noscript><p>Enable JavaScript to view the radar feed.</p></noscript>
+  </main>
+
+  <script>
+  (() => {
+    const byId = id => document.getElementById(id);
+    const status = byId('status');
+    const detail = byId('feed-detail');
+    const pauseButton = byId('pause');
+    const pointNumber = byId('point-number');
+    const pointCount = byId('point-count');
+    const pointSubmit = byId('point-submit');
+    const pointFields = ['x', 'y', 'z', 'doppler', 'snr'].map(name => byId('point-' + name));
+    const countFormat = new Intl.NumberFormat();
+    const pollInterval = 200;
+    const staleAfterMs = 1000;
+    const plots = [
+      {id: 'xy', a: 0, b: 1, xMin: -5, xMax: 5, yMin: 0, yMax: 8,
+        xLabel: 'Lateral X (m)', yLabel: 'Forward Y (m)'},
+      {id: 'yz', a: 1, b: 2, xMin: 0, xMax: 8, yMin: -3, yMax: 3,
+        xLabel: 'Forward Y (m)', yLabel: 'Height Z (m)'}
+    ];
+    for (const plot of plots) {
+      plot.canvas = byId(plot.id);
+      plot.context = plot.canvas.getContext('2d');
+      plot.message = byId(plot.id + '-message');
+      plot.markers = [];
+    }
+
+    let latest = null;
+    let shown = null;
+    let lastFrameAt = 0;
+    let paused = false;
+    let selected = null;
+    let pointer = null;
+    let preview = null;
+    let palette;
+
+    function updateText(element, text) {
+      if (element.textContent !== text) element.textContent = text;
+    }
+
+    function readPalette() {
+      const styles = getComputedStyle(document.documentElement);
+      return Object.fromEntries(
+        ['surface', 'ink', 'muted', 'grid', 'axis', 'negative', 'zero', 'positive']
+          .map(name => [name, styles.getPropertyValue('--' + name).trim()])
+      );
+    }
+
+    function nearestPoint(plot, x, y, radius) {
+      let index = null;
+      let best = radius ** 2;
+      for (const marker of plot.markers) {
+        const distance = (marker.x - x) ** 2 + (marker.y - y) ** 2;
+        if (distance <= best) {
+          index = marker.index;
+          best = distance;
+        }
+      }
+      return index;
+    }
+
+    function drawMarker(ctx, {x, y, doppler}) {
+      const radius = 3 + Math.min(Math.abs(doppler), 3);
+      ctx.beginPath();
+      if (doppler === 0) {
+        ctx.fillStyle = palette.zero;
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+      } else {
+        const direction = doppler < 0 ? 1 : -1;
+        ctx.fillStyle = doppler < 0 ? palette.negative : palette.positive;
+        ctx.moveTo(x, y + direction * radius);
+        ctx.lineTo(x - radius, y - direction * radius * .65);
+        ctx.lineTo(x + radius, y - direction * radius * .65);
+        ctx.closePath();
+      }
+      ctx.fill();
+    }
+
+    function axisTicks(min, max, step) {
+      const ticks = [min];
+      for (let value = Math.ceil((min + 1) / step) * step; value < max; value += step) {
+        ticks.push(value);
+      }
+      ticks.push(max);
+      return ticks;
+    }
+
+    function drawPlot(plot) {
+      const {canvas, context: ctx, xMin, xMax, yMin, yMax} = plot;
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (!ctx || width === 0 || height === 0) return;
+
+      const pixelRatio = window.devicePixelRatio || 1;
+      const pixelWidth = Math.round(width * pixelRatio);
+      const pixelHeight = Math.round(height * pixelRatio);
+      if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+      if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+      ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
+
+      const xSpan = xMax - xMin;
+      const ySpan = yMax - yMin;
+      const scale = Math.min((width - 54) / xSpan, (height - 66) / ySpan);
+      if (scale <= 0) return;
+
+      const left = 36 + (width - 54 - xSpan * scale) / 2;
+      const right = left + xSpan * scale;
+      const top = 25 + (height - 66 - ySpan * scale) / 2;
+      const bottom = top + ySpan * scale;
+      const px = x => left + (x - xMin) * scale;
+      const py = y => bottom - (y - yMin) * scale;
+      const xStep = xSpan > 8 || scale < 29 ? 2 : 1;
+      const yStep = scale < 26 ? 2 : 1;
+
+      ctx.fillStyle = palette.surface;
+      ctx.fillRect(0, 0, width, height);
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = palette.grid;
+      ctx.fillStyle = palette.muted;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+
+      ctx.beginPath();
+      for (const x of axisTicks(xMin, xMax, xStep)) {
+        ctx.moveTo(px(x), top);
+        ctx.lineTo(px(x), bottom);
+        ctx.fillText(String(x), px(x), bottom + 13);
+      }
+      ctx.textAlign = 'right';
+      for (const y of axisTicks(yMin, yMax, yStep)) {
+        ctx.moveTo(left, py(y));
+        ctx.lineTo(right, py(y));
+        ctx.fillText(String(y), left - 8, py(y));
+      }
+      ctx.stroke();
+      ctx.strokeStyle = palette.axis;
+      ctx.strokeRect(left, top, right - left, bottom - top);
+
+      ctx.textAlign = 'left';
+      ctx.fillText(plot.yLabel, left, top - 13);
+      ctx.textAlign = 'center';
+      ctx.fillText(plot.xLabel, (left + right) / 2, bottom + 31);
+      if (plot.id === 'xy') {
+        ctx.fillStyle = palette.ink;
+        ctx.fillRect(px(0) - 2.5, bottom - 2.5, 5, 5);
+      }
+
+      plot.markers = [];
+      const points = shown?.points ?? [];
+      for (let index = 0; index < points.length; index += 1) {
+        const point = points[index];
+        const a = point[plot.a];
+        const b = point[plot.b];
+        if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(point[3])) continue;
+        if (a < xMin || a > xMax || b < yMin || b > yMax) continue;
+        const marker = {index, x: px(a), y: py(b), doppler: point[3]};
+        plot.markers.push(marker);
+        drawMarker(ctx, marker);
+      }
+
+      canvas.dataset.hasPoints = String(plot.markers.length > 0);
+      plot.message.hidden = plot.markers.length > 0;
+      updateText(plot.message.firstElementChild, !shown ? 'Waiting for a frame'
+        : points.length === 0 ? 'No returns in this frame' : 'No plottable returns in this view');
+
+      if (pointer?.plot === plot) preview = nearestPoint(plot, pointer.x, pointer.y, 12);
+      const active = selected ?? (pointer?.plot === plot ? preview : null);
+      const marker = plot.markers.find(candidate => candidate.index === active);
+      if (marker) {
+        drawMarker(ctx, marker);
+        ctx.strokeStyle = palette.ink;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(marker.x, marker.y, 8, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    function showInspector() {
+      const point = shown?.points[selected ?? preview];
+      for (const [index, field] of pointFields.entries()) {
+        const value = point?.[index];
+        const prefix = index === 3 && value > 0 ? '+' : '';
+        updateText(field, Number.isFinite(value) ? prefix + value.toFixed(2) : '–');
+      }
+    }
+
+    function renderPlots() {
+      plots.forEach(drawPlot);
+      showInspector();
+    }
+
+    function formatCount(value) {
+      return Number.isFinite(value) ? countFormat.format(value) : '–';
+    }
+
+    function showFrame(data) {
+      shown = data?.frame_num != null ? data : null;
+      const count = shown?.points.length;
+      updateText(byId('frame'), formatCount(shown?.frame_num));
+      updateText(byId('num'), formatCount(count));
+      pauseButton.disabled = !shown;
+      pointNumber.disabled = pointSubmit.disabled = !count;
+      pointNumber.max = count ?? 0;
+      updateText(pointCount, 'of ' + formatCount(count));
+      renderPlots();
+    }
+
+    function setPaused(next) {
+      paused = next;
+      pauseButton.textContent = paused ? 'Resume live view' : 'Pause view';
+      updateText(byId('point-help'), paused
+        ? 'View held. The feed keeps receiving frames when available.'
+        : 'Hover to preview. Select on a plot or enter a point number to hold the frame.');
+      if (!paused) {
+        selected = null;
+        preview = null;
+        pointer = null;
+        pointNumber.value = '';
+        showFrame(latest);
+      }
+    }
+
+    function inspectPoint(index) {
+      if (!shown || index == null || index < 0 || index >= shown.points.length) return;
+      setPaused(true);
+      selected = index;
+      pointNumber.value = String(index + 1);
+      renderPlots();
+      byId('point-announcement').textContent =
+        'Point ' + (index + 1) + ' in frame ' + shown.frame_num + '. View paused. ' +
+        pointFields.map(field => field.previousElementSibling.textContent + ' ' + field.textContent).join(', ');
+    }
+
+    function coordinates(event, plot) {
+      const bounds = plot.canvas.getBoundingClientRect();
+      return {x: event.clientX - bounds.left, y: event.clientY - bounds.top};
+    }
+
+    for (const plot of plots) {
+      plot.canvas.addEventListener('pointermove', event => {
+        if (event.pointerType === 'touch' || selected != null) return;
+        const {x, y} = coordinates(event, plot);
+        const index = nearestPoint(plot, x, y, 12);
+        const changed = pointer?.plot !== plot || index !== preview;
+        pointer = {plot, x, y};
+        if (changed) renderPlots();
+      });
+      plot.canvas.addEventListener('pointerleave', () => {
+        if (pointer?.plot !== plot) return;
+        pointer = null;
+        preview = null;
+        if (selected == null) renderPlots();
+      });
+      plot.canvas.addEventListener('click', event => {
+        const {x, y} = coordinates(event, plot);
+        inspectPoint(nearestPoint(plot, x, y, event.pointerType === 'touch' ? 22 : 12));
+      });
+    }
+
+    byId('point-picker').addEventListener('submit', event => {
+      event.preventDefault();
+      const index = pointNumber.valueAsNumber - 1;
+      if (Number.isInteger(index)) inspectPoint(index);
+    });
+    pauseButton.addEventListener('click', () => {
+      setPaused(!paused);
+      byId('point-announcement').textContent = paused ? 'View paused.' : 'Live view resumed.';
+    });
+
+    function showStatus(state, label, message = '') {
+      status.dataset.state = state;
+      updateText(status, label);
+      detail.hidden = !message;
+      updateText(detail, message);
+    }
+
+    function showFeedState(data, frameAge) {
+      const source = data.data_source === 'synthetic' ? 'Demo' : 'Radar';
+      const staleMessage = 'The plot retains its current frame.';
+      if (data.error) {
+        showStatus('error', source + ' error', data.error);
+      } else if (data.frame_num == null) {
+        showStatus('waiting', 'Waiting for ' + source.toLowerCase() + ' frames');
+      } else if (!data.running) {
+        showStatus('stale', source + ' stopped', staleMessage);
+      } else if (frameAge >= staleAfterMs) {
+        showStatus('stale', source + ' frame stream stalled', staleMessage);
+      } else {
+        showStatus('ready', source === 'Demo' ? 'Demo · synthetic data' : 'Receiving radar data');
+      }
+    }
+
+    function updateFeed(data) {
+      const newFrame = !latest || data.total_frames !== latest.total_frames ||
+        data.updated_monotonic_ns !== latest.updated_monotonic_ns || data.frame_num !== latest.frame_num;
+      if (newFrame) lastFrameAt = performance.now();
+      latest = data;
+      const frameAge = data.frame_age_ms ?? performance.now() - lastFrameAt;
+      showFeedState(data, frameAge);
+      updateText(byId('total-frames'), formatCount(data.total_frames));
+      updateText(byId('total-points'), formatCount(data.total_points));
+      for (const [id, count] of [['invalid', data.invalid_frames], ['missing', data.missing_frames]]) {
+        const counter = byId(id);
+        updateText(counter, formatCount(count));
+        counter.classList.toggle('metric-warning', count > 0);
+      }
+      if (!paused && newFrame) showFrame(data);
+    }
+
+    async function poll() {
+      const started = performance.now();
+      let delay = pollInterval;
+      if (!document.hidden) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 4000);
+        try {
+          const response = await fetch('/api/latest', {cache: 'no-store', signal: controller.signal});
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          updateFeed(await response.json());
+        } catch (error) {
+          const reason = error.name === 'AbortError' ? 'Request timed out' : error.message;
+          showStatus('error', 'Dashboard disconnected', reason + '. Retrying automatically.');
+          delay = 1000;
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+      setTimeout(poll, Math.max(0, delay - (performance.now() - started)));
+    }
+
+    function updatePalette() {
+      palette = readPalette();
+      renderPlots();
+    }
+
+    updatePalette();
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updatePalette);
+    matchMedia('(forced-colors: active)').addEventListener('change', updatePalette);
+    const resize = new ResizeObserver(renderPlots);
+    plots.forEach(plot => resize.observe(plot.canvas));
+    window.addEventListener('resize', renderPlots);
+    poll();
+  })();
+  </script>
+</body>
+</html>'''
+
 
 class SharedState:
     def __init__(self):
@@ -121,7 +683,19 @@ def make_handler(shared):
             if self.path=='/':
                 content=HTML.encode('utf-8'); kind='text/html; charset=utf-8'
             elif self.path=='/api/latest':
-                content=json.dumps(shared.snapshot(),allow_nan=False).encode('utf-8');kind='application/json'
+                snapshot = shared.snapshot()
+                received_ns = snapshot['updated_monotonic_ns']
+                snapshot['frame_age_ms'] = (
+                    max(0, time.monotonic_ns() - received_ns) // 1_000_000
+                    if received_ns is not None else None
+                )
+                # Preserve the point index even if a measurement cannot be plotted.
+                snapshot['points'] = [
+                    [value if math.isfinite(value) else None for value in point]
+                    for point in snapshot['points']
+                ]
+                content = json.dumps(snapshot, allow_nan=False).encode('utf-8')
+                kind = 'application/json'
             else:
                 self.send_error(404);return
             self.send_response(200);self.send_header('Content-Type',kind)
@@ -202,6 +776,7 @@ def main():
     a=parser.parse_args()
     if not a.demo and not all([a.cli,a.data,a.cfg,a.out]):parser.error('Radar mode requires --cli --data --cfg --out')
     shared=SharedState()
+    shared.update(data_source='synthetic' if a.demo else 'radar')
     def background():
         try:
             if a.demo:run_demo(shared)

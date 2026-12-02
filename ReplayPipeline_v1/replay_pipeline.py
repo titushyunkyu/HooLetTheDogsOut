@@ -119,30 +119,38 @@ def tracker_params(args, config):
     return cfg
 
 
-def radar_coords(tracker, state_world, quat):
-    """Transform a 3D WORLD state into the current radar's XY chart plane."""
-    if quat is not None:
-        rot = Rotation.from_quat(quat) * Rotation.from_matrix(R_IMU_FROM_RADAR)
-        if tracker.yaw_align is not None:
-            rot = tracker.yaw_align * rot
-        xyz = rot.inv().apply(np.asarray(state_world[:3]) - tracker.pos_world)
-    else:
-        xyz = np.asarray(state_world[:3]) - tracker.pos_world
-    return [finite(xyz[0]), finite(xyz[1])]
+def world_to_radar(tracker, quat):
+    """Return the inverse of the current tracker pose for chart overlays."""
+    if quat is None:
+        return None
+    rotation = Rotation.from_quat(quat) * Rotation.from_matrix(R_IMU_FROM_RADAR)
+    if tracker.yaw_align is not None:
+        rotation = tracker.yaw_align * rotation
+    return rotation.inv()
+
+
+def radar_positions(positions, radar_origin, world_to_local):
+    """Project a group of world positions into the same current radar plane."""
+    xyz = np.asarray(positions) - radar_origin
+    if world_to_local is not None:
+        xyz = world_to_local.apply(xyz)
+    return [[finite(x), finite(y)] for x, y in xyz[:, :2]]
+
+
+def replay_alert_settings(min_range_m):
+    return AlertSettings(min_range_m=min_range_m, min_pooled_points=4,
+                         min_current_points=3, min_supporting_frames=2,
+                         min_recent_strong_observations=3)
 
 
 def export_frames(cache, args, params):
     cfg = tracker_params(args,params)
     tracker = WorldObjectTracker(cfg, assume_stationary=(args.mode=='stationary-reference'))
-    alert_cfg = AlertSettings(min_range_m=args.min_object_range_m,
-                              min_pooled_points=4,min_current_points=3,
-                              min_supporting_frames=2,min_recent_strong_observations=3)
-    alerts = AlertDecisionEngine(alert_cfg)
+    alerts = AlertDecisionEngine(replay_alert_settings(args.min_object_range_m))
     threshold = float(params.get('mover_threshold_m_s',args.mover_threshold))
     acceptable = ({'still'} if args.mode=='stationary-reference'
                   else {'radar','still','interp'})
     start_t = float(cache.get('recording_start_t',cache['frames'][0]['t']))
-    previous_world = {}
     trails: dict[int, deque] = defaultdict(lambda: deque(maxlen=12))
     output = []
     for n, f in enumerate(cache['frames']):
@@ -179,7 +187,7 @@ def export_frames(cache, args, params):
                                capture_to_process_s=0.0)
         # Make per-frame raw coordinates/values compact. The plot uses x/y from
         # the same original frame in *all six panels*.
-        raw_points=[[finite(p[0]),finite(p[1]),finite(p[3]),finite(p[4])]
+        raw_points=[[finite(p[0]),finite(p[1]),finite(p[3]),finite(p[4]),finite(p[2])]
                     for p in raw]
         comp_records=[[int(p['point_index']),finite(p['doppler_comp_m_s']),
                        1 if p['is_mover'] else 0] for p in movers.records]
@@ -203,12 +211,22 @@ def export_frames(cache, args, params):
                                'frames':int(c['supporting_frames'])})
         tracks=[]
         assigned=[]
+        current_world = {tr.id: tr.x[:3].copy() for tr in tracker.tracks}
+        current_rotation = world_to_radar(tracker, f['quat'])
         for tr in result['tracks']:
             tid=int(tr['id'])
             center=[tr['lateral_m'],tr['forward_m']]
-            predicted=radar_coords(tracker,pred_world[tid],f['quat']) if tid in pred_world else None
-            if all(v is not None for v in center):
-                trails[tid].append((ts,center))
+            trail = trails[tid]
+            trail.append((ts, current_world[tid]))
+            # Past states must share the current sensor pose before connecting
+            # them. Old radar-local coordinates move with the walker.
+            history = [position for stamp, position in trail if ts - stamp < 1.0
+                       and current_rotation is not None]
+            prediction = pred_world.get(tid)
+            if prediction is not None:
+                history.append(prediction)
+            trail_xy = radar_positions(history, tracker.pos_world, current_rotation) if history else []
+            predicted = trail_xy.pop() if prediction is not None else None
             point_ids=list(map(int,tr['current_point_indices']))
             age=float(tr.get('measurement_age_s') or 0.)
             trrow={'id':tid,'xy':center,'pred':predicted,'confirmed':bool(tr['confirmed']),
@@ -217,12 +235,14 @@ def export_frames(cache, args, params):
                    'fresh':bool(point_ids),'members':point_ids,
                    'speed':finite(tr['speed_m_s']),
                    'meas_age':finite(age),
-                   'trail': [pos for tp,pos in trails[tid] if ts-tp < 1.0]}
+                   'trail':trail_xy}
             tracks.append(trrow)
             if point_ids and trrow['method'] in ('pooled','reacquired','kalman_guided',
                                                     'tentative_guided'):
                 assigned.append({'track':tid,'members':point_ids,
                                  'from':predicted,'to':center,'method':trrow['method']})
+        for tid in trails.keys() - current_world.keys():
+            del trails[tid]
         # Mirror the v14 live display rule: actual CURRENT-frame indices may
         # show for a confirmed track even if its evidence is weak. Never
         # fabricate points for coasting predictions. Tracker already applies
@@ -310,11 +330,16 @@ def main(argv=None):
             raise ValueError('No processed frames. Check IMU.csv timestamps and compensation settings')
         print('Replaying',folder.name,'using',a.mode,'/ baseline' if not params else f'/ sweep config {a.config_id}',flush=True)
         frames=export_frames(cache,a,params)
+        alert_cfg = replay_alert_settings(a.min_object_range_m)
         meta={'recording':folder.name,'folder':str(folder),
               'case':a.case,'run':a.run,'mode':a.mode,
               'lookahead':a.lookahead,'window':a.window,
               'threshold':float(params.get('mover_threshold_m_s',a.mover_threshold)),
               'min_range':a.min_object_range_m,
+              'alert_zone': {'min_range': alert_cfg.min_range_m,
+                             'max_range': alert_cfg.max_range_m,
+                             'min_forward': alert_cfg.min_forward_m,
+                             'max_lateral': alert_cfg.max_abs_lateral_m},
               'cluster_input':a.cluster_input,
               'config_id':a.config_id,'params':params,
               'source_frames':cache['total_source_frames'],
