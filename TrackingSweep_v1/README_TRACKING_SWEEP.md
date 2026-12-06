@@ -6,7 +6,7 @@ Runs the **actual installed `object_tracker.py` and `alert_logic.py`** on your r
 
 ## 1. Install on your Windows development machine
 
-Extract the ZIP into `C:\capstone\HooLetTheDogsOut`. You should have this layout:
+Use the repository checkout with the desktop dependencies from the [project setup guide](../README.md#set-up-python). The relevant paths are:
 
 ```
 HooLetTheDogsOut/
@@ -18,8 +18,6 @@ HooLetTheDogsOut/
   TrackingSweep_v1/sweep_tracking_v13.py
   campaign_data/.../points.csv
 ```
-
-Use your existing `.venv` and installed dependencies (`numpy`, `scipy`, `pandas`). **Do not copy over or replace any of the project runtime files.** Keep your working v13 configuration.
 
 ## 2. Start small: one negative and one positive test
 

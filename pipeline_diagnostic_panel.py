@@ -4,7 +4,10 @@ Display only: the tracker, alert decisions, radar config, and disk-recording mod
 are unchanged. All plotted stages share one processed radar frame.
 """
 
-HTML = r'''<!doctype html><html lang="en"><head><meta charset="utf-8">
+from dashboard_rendering import embed_dashboard_assets
+
+
+HTML = embed_dashboard_assets(r'''<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Radar Pipeline · Diagnostics</title>
 <style>
 :root{color-scheme:dark;font-family:system-ui,Segoe UI,sans-serif}*{box-sizing:border-box}
@@ -25,13 +28,13 @@ a{color:#9bceff}.summary{border:1px solid #365268;border-radius:11px;padding:12p
 <div class="summary"><strong id="finding">Waiting for first processed frame…</strong><div id="quality" style="font-size:12px;color:#b5c9da;margin-top:5px"></div></div>
 <div class="counts" id="counts"></div>
 <div class="plots">
- <div class="panel"><h2>1 · Radar detections (raw)</h2><p>All decoded XYZ points. Not raw ADC samples.</p><canvas id="raw" width="620" height="620"></canvas></div>
- <div class="panel"><h2>2 · Compensated Doppler</h2><p>Same XYZ points; gray = fails is_mover, orange = passes. Compensation changes velocity, not XYZ.</p><canvas id="comp" width="620" height="620"></canvas></div>
- <div class="panel"><h2>3 · Compensated moving seeds</h2><p>Orange points provide motion evidence; hybrid mode also retains gray compensated points for spatial clustering.</p><canvas id="mover" width="620" height="620"></canvas></div>
- <div class="panel"><h2>4 · DBSCAN cluster candidates</h2><p>Colored: spatial cluster points (including slow-Doppler members). Hollow: motion seeds. Birth still requires repeated motion seeds.</p><canvas id="dbscan" width="620" height="620"></canvas></div>
- <div class="panel"><h2>5 · Track association</h2><p>Fresh points owned by active tracks. Track IDs are shown: Hungarian pooled, v13 recovery, and v14 guided current-frame associations may appear.</p><canvas id="assigned" width="620" height="620"></canvas></div>
- <div class="panel"><h2>6 · Kalman filter estimates</h2><p>Predicted/updated track center positions (not additional radar returns). Hollow rings indicate coasting or weak tracks.</p><canvas id="kalman" width="620" height="620"></canvas></div>
- <div class="panel"><h2>7 · Final tracked objects</h2><p>Teal supported; yellow weak/recovered; orange verified moving; blue tentative (not alert eligible).</p><canvas id="final" width="620" height="620"></canvas></div>
+ <div class="panel"><h2>1 · Radar detections (raw)</h2><p>All decoded XYZ points. Not raw ADC samples.</p><canvas id="raw" width="620" height="347"></canvas></div>
+ <div class="panel"><h2>2 · Compensated Doppler</h2><p>Same XYZ points; gray = fails is_mover, orange = passes. Compensation changes velocity, not XYZ.</p><canvas id="comp" width="620" height="347"></canvas></div>
+ <div class="panel"><h2>3 · Compensated moving seeds</h2><p>Orange points provide motion evidence; hybrid mode also retains gray compensated points for spatial clustering.</p><canvas id="mover" width="620" height="347"></canvas></div>
+ <div class="panel"><h2>4 · DBSCAN cluster candidates</h2><p>Colored: spatial cluster points (including slow-Doppler members). Hollow: motion seeds. Birth still requires repeated motion seeds.</p><canvas id="dbscan" width="620" height="347"></canvas></div>
+ <div class="panel"><h2>5 · Track association</h2><p>Fresh points owned by active tracks. Track IDs are shown: Hungarian pooled, v13 recovery, and v14 guided current-frame associations may appear.</p><canvas id="assigned" width="620" height="347"></canvas></div>
+ <div class="panel"><h2>6 · Kalman filter estimates</h2><p>Predicted/updated track center positions (not additional radar returns). Hollow rings indicate coasting or weak tracks.</p><canvas id="kalman" width="620" height="347"></canvas></div>
+ <div class="panel"><h2>7 · Final tracked objects</h2><p>Teal supported; yellow weak/recovered; orange verified moving; blue tentative (not alert eligible).</p><canvas id="final" width="620" height="347"></canvas></div>
  <div class="panel"><h2>How to interpret</h2><p>Where the counts fall tells you which part of the pipeline to investigate.</p>
   <div class="guide">If 2 is blocked: check IMU availability and ego-motion quality.<hr>
   If 3 is empty: no motion seeds. Hybrid DBSCAN may still form spatial clusters, but no new track can pass the motion-birth gate.<hr>
@@ -39,17 +42,21 @@ a{color:#9bceff}.summary{border:1px solid #365268;border-radius:11px;padding:12p
   If 4 has candidates but 5 is empty or IDs restart: inspect birth requirements, association gate and ego-quality interruptions.<hr>
   If tracks appear in 5/6 but 7 is empty: inspect <code>confirmed</code>, <code>status</code>, fresh associated indices and support windows.</div>
  </div>
-</div><div class="guide">All panels show radar-relative coordinates (x lateral ±5 m, y forward 0–10 m) for the current frame. The 8 m dashed line is a forward reference, not the exact spherical alert boundary. DBSCAN uses a history-pooled world-aligned point cloud, and hybrid mode requires repeated motion-seed support to create tracks; these views draw its current-frame members in radar coordinates. Visualization runs in RAM and does not alter detection or alert logic.</div>
+</div><div class="guide">All panels show radar-relative coordinates (x lateral ±10 m, y forward 0–10 m) for the current frame. The shaded alert zone shows the radial cutoffs at radar height. DBSCAN uses a history-pooled world-aligned point cloud, and hybrid mode requires repeated motion-seed support to create tracks; these views draw its current-frame members in radar coordinates. Visualization runs in RAM and does not alter detection or alert logic.</div>
 </main><script>
-(()=>{'use strict';const W=620,H=620,L=53,R=18,T=22,B=43, colors=['#f4ad67','#7bc2ed','#c8a0e9','#9de6b8','#f0d17c','#ef8ba7','#80d5cf'];
-const el=id=>document.getElementById(id), xpx=x=>L+(x+5)/10*(W-L-R), ypx=y=>H-B-y/10*(H-T-B);
+(()=>{'use strict';const W=620,H=347,L=54,R=26,T=27,B=50,XM=10,YM=10, colors=['#f4ad67','#7bc2ed','#c8a0e9','#9de6b8','#f0d17c','#ef8ba7','#80d5cf'];
+const el=id=>document.getElementById(id), xpx=x=>L+(x+XM)/(2*XM)*(W-L-R), ypx=y=>H-B-y/YM*(H-T-B);
+let zone;
+const palette={confirmed:'#80d5cf',seed:'#f4ad67',neutral:'#8aa8bf',axis:'#8aa8bf',muted:'#bdcbd8'};
+/* ALERT_ZONE_GUIDES */
 function base(id){const c=el(id).getContext('2d');c.fillStyle='#0d1a29';c.fillRect(0,0,W,H);c.font='12px system-ui';c.lineWidth=1;
 for(let y=0;y<=10;y+=2){c.strokeStyle='#334758';c.beginPath();c.moveTo(L,ypx(y));c.lineTo(W-R,ypx(y));c.stroke();c.fillStyle='#bdcbd8';c.fillText(y+'m',10,ypx(y)+4)}
-for(let x=-4;x<=4;x+=2){c.strokeStyle='#334758';c.beginPath();c.moveTo(xpx(x),T);c.lineTo(xpx(x),H-B);c.stroke();c.fillStyle='#bdcbd8';c.fillText(x+'m',xpx(x)-12,H-B+18)}
-c.strokeStyle='#efb974';c.setLineDash([7,5]);c.beginPath();c.moveTo(L,ypx(8));c.lineTo(W-R,ypx(8));c.stroke();c.setLineDash([]);c.fillStyle='#efb974';c.fillText('8m',W-42,ypx(8)-6);return c;}
-function dot(c,x,y,color,r=3.2,hollow=false){if(!Number.isFinite(x)||!Number.isFinite(y)||x < -5||x > 5||y < 0||y > 10)return;
+for(let x=-XM;x<=XM;x+=2){c.strokeStyle='#334758';c.beginPath();c.moveTo(xpx(x),T);c.lineTo(xpx(x),H-B);c.stroke();c.fillStyle='#bdcbd8';c.fillText(x+'m',xpx(x)-12,H-B+18)}
+c.save();c.beginPath();c.rect(L,T,W-L-R,H-T-B);c.clip();
+drawAlertZone({ctx:c,x:xpx,y:ypx},zone,palette,YM);c.restore();return c;}
+function dot(c,x,y,color,r=3.2,hollow=false){if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>XM||y<0||y>YM)return;
 c.beginPath();c.arc(xpx(x),ypx(y),r,0,2*Math.PI);if(hollow){c.lineWidth=1.8;c.strokeStyle=color;c.stroke()}else{c.fillStyle=color;c.fill()}}
-function idtext(c,x,y,str,color){if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>5||y<0||y>10)return;c.font='bold 13px system-ui';c.fillStyle=color;c.fillText(str,xpx(x)+8,ypx(y)-8)}
+function idtext(c,x,y,str,color){if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>XM||y<0||y>YM)return;c.font='bold 13px system-ui';c.fillStyle=color;c.fillText(str,xpx(x)+8,ypx(y)-8)}
 const isarray=Array.isArray;
 function draw(o,decision={}){const pts=o.frame_points||[],rec=o.compensation_debug_points||[],tracks=o.tracks||[],final=o.object_points||[],tentative=o.tentative_points||[];
  const byidx=new Map(rec.map(p=>[p.point_index,p]));const mover=rec.filter(p=>p.is_mover);const clusters=o.debug_candidates||[];
@@ -79,7 +86,7 @@ function draw(o,decision={}){const pts=o.frame_points||[],rec=o.compensation_deb
  'TRACK BIRTH / ASSOCIATION: candidates exist but none are owned by a confirmed track';
  el('finding').textContent=why;el('quality').textContent=`Frame ${o.frame_num} · cluster ${o.cluster_input_mode||'?'} · mode ${o.compensation_mode||'?'} · ego ${o.doppler_status||'unknown'} · IMU pose ${o.imu_pose_available?'available':'unavailable'} · trusted ${quality?'YES':'NO'} · compute ${o.compensation_window_ms??'?'}ms · capture lag ${decision.capture_to_process_ms??'?'}ms · IMU tail hold ${o.imu_tail_hold_ms??0}ms · trimmed future frames ${o.imu_trimmed_frames??0} · usable future ${o.effective_future_frames??'?'} · ego speed ${o.ego_speed_m_s??'?'} m/s · mover threshold ${o.mover_threshold_m_s??'?'} m/s · active tracks ${tracks.length} · history candidates ${clusters.length} · rejected spread ${o.rejected_clusters||0} · minimum object range ${o.min_object_range_m??0.45} m · Hungarian pooled ${o.assignment_diagnostics?.pooled_matches??0} / cluster recovery ${o.assignment_diagnostics?.recovery_matches??0} / guided ${o.assignment_diagnostics?.guided_matches??0} / guided attempts ${o.assignment_diagnostics?.guided_attempts??0} / tentative guided ${o.assignment_diagnostics?.tentative_guided_matches??0} / unmatched ${o.assignment_diagnostics?.unmatched_existing_tracks??0}`;
  }
-let prev=-1;async function poll(){try{const res=await fetch('/api/latest',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);const d=await res.json();if(d.object_tracking){draw(d.object_tracking,d.alert_decision||{});prev=d.object_tracking.frame_num}else{el('finding').textContent='No processed frame yet; radar / compensation thread may not be running'}}catch(e){el('finding').textContent='Dashboard connection error: '+e.message}}
+let prev=-1;async function poll(){try{const res=await fetch('/api/latest',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);const d=await res.json();zone=d.alert_zone;if(d.object_tracking){draw(d.object_tracking,d.alert_decision||{});prev=d.object_tracking.frame_num}else{el('finding').textContent='No processed frame yet; radar / compensation thread may not be running'}}catch(e){el('finding').textContent='Dashboard connection error: '+e.message}}
 ['raw','comp','mover','dbscan','assigned','kalman','final'].forEach(base);poll();setInterval(poll,250);
 })();
-</script></body></html>'''
+</script></body></html>''')

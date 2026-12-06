@@ -16,7 +16,6 @@ import math
 from collections import defaultdict, deque
 from pathlib import Path
 import sys
-import webbrowser
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -36,6 +35,7 @@ from object_tracker import (TrackerSettings, WorldObjectTracker,
                             R_IMU_FROM_RADAR)  # noqa: E402
 from postcomp_filter import extract_movers  # noqa: E402
 from alert_logic import AlertSettings, AlertDecisionEngine  # noqa: E402
+from dashboard_rendering import embed_dashboard_assets, open_dashboard  # noqa: E402
 
 
 def finite(value, places=3):
@@ -104,6 +104,8 @@ def resolve_cache(folder: Path, tid: int, args):
 
 def tracker_params(args, config):
     cfg = TrackerSettings.compensated_movers(strict=args.strict_tracking)
+    # Match the live tracking preview and accumulate evidence before 8 m.
+    cfg.max_range_m = 10.0
     valid = set(cfg.__dataclass_fields__)
     for key, value in config.items():
         if key == 'mover_threshold_m_s':
@@ -137,16 +139,17 @@ def radar_positions(positions, radar_origin, world_to_local):
     return [[finite(x), finite(y)] for x, y in xyz[:, :2]]
 
 
-def replay_alert_settings(min_range_m):
+def replay_alert_settings(min_range_m, tracking_range_m):
     return AlertSettings(min_range_m=min_range_m, min_pooled_points=4,
                          min_current_points=3, min_supporting_frames=2,
-                         min_recent_strong_observations=3)
+                         min_recent_strong_observations=3,
+                         approach_preview_range_m=tracking_range_m)
 
 
 def export_frames(cache, args, params):
     cfg = tracker_params(args,params)
     tracker = WorldObjectTracker(cfg, assume_stationary=(args.mode=='stationary-reference'))
-    alerts = AlertDecisionEngine(replay_alert_settings(args.min_object_range_m))
+    alerts = AlertDecisionEngine(replay_alert_settings(args.min_object_range_m, cfg.max_range_m))
     threshold = float(params.get('mover_threshold_m_s',args.mover_threshold))
     acceptable = ({'still'} if args.mode=='stationary-reference'
                   else {'radar','still','interp'})
@@ -301,6 +304,7 @@ def main(argv=None):
     ap.add_argument('--config-file',type=Path,help='Sweep ranked_configs_all_runs.csv')
     ap.add_argument('--config-id',type=int,help='Configuration ID in the ranked CSV; 0 for baseline')
     ap.add_argument('--max-frames',type=int,default=0,help='Limit source frames for quick test')
+    ap.add_argument('--speed',type=float,default=1.0,help='Initial player speed multiplier')
     ap.add_argument('--open',action='store_true',help='Open resulting self-contained HTML in a browser')
     a=ap.parse_args(argv)
     if a.list:
@@ -320,6 +324,8 @@ def main(argv=None):
             ap.error('stationary-reference only valid for physically stationary radar cases')
     if a.window < 3 or a.lookahead < 0 or a.lookahead>=a.window:
         ap.error('Need --window >=3 and 0 <= --lookahead < --window')
+    if not math.isfinite(a.speed) or a.speed <= 0:
+        ap.error('--speed must be a finite positive number')
     try:
         folder=source_dir(a)
         case=a.case if a.case is not None else 0
@@ -330,16 +336,13 @@ def main(argv=None):
             raise ValueError('No processed frames. Check IMU.csv timestamps and compensation settings')
         print('Replaying',folder.name,'using',a.mode,'/ baseline' if not params else f'/ sweep config {a.config_id}',flush=True)
         frames=export_frames(cache,a,params)
-        alert_cfg = replay_alert_settings(a.min_object_range_m)
+        alert_cfg = replay_alert_settings(a.min_object_range_m, cfg.max_range_m)
         meta={'recording':folder.name,'folder':str(folder),
               'case':a.case,'run':a.run,'mode':a.mode,
               'lookahead':a.lookahead,'window':a.window,
               'threshold':float(params.get('mover_threshold_m_s',a.mover_threshold)),
               'min_range':a.min_object_range_m,
-              'alert_zone': {'min_range': alert_cfg.min_range_m,
-                             'max_range': alert_cfg.max_range_m,
-                             'min_forward': alert_cfg.min_forward_m,
-                             'max_lateral': alert_cfg.max_abs_lateral_m},
+              'alert_zone': alert_cfg.dashboard_zone(),
               'cluster_input':a.cluster_input,
               'config_id':a.config_id,'params':params,
               'source_frames':cache['total_source_frames'],
@@ -347,12 +350,10 @@ def main(argv=None):
               'tracker_settings':{k:finite(v) if isinstance(v,(int,float)) and not isinstance(v,bool) else v
                                   for k,v in vars(cfg).items()}}
         payload={'meta':meta,'frames':frames}
+        if a.speed != 1.0:
+            meta['playback_speed'] = a.speed
         template=(HERE/'player.html').read_text(encoding='utf-8')
-        embedded=json.dumps(payload,separators=(',', ':'),allow_nan=False,ensure_ascii=False)
-        embedded=embedded.replace('</','<\\/').replace('\u2028','\\u2028').replace('\u2029','\\u2029')
-        if '<!--REPLAY_DATA-->' not in template:
-            raise ValueError('Missing replay insertion point in player.html')
-        html=template.replace('<!--REPLAY_DATA-->',embedded)
+        html=embed_dashboard_assets(template,payload)
         a.out.mkdir(parents=True,exist_ok=True)
         name=f'{folder.name}_config_{a.config_id if a.config_id is not None else "baseline"}.html'
         destination=a.out/name
@@ -360,7 +361,7 @@ def main(argv=None):
         print(f'Wrote {destination.resolve()} ({destination.stat().st_size/1024/1024:.2f} MB, {len(frames)} frames)',flush=True)
         print('Open directly in any modern browser; no web server or network required.',flush=True)
         if a.open:
-            webbrowser.open(destination.resolve().as_uri())
+            open_dashboard(destination)
         return 0
     except (ValueError,FileNotFoundError,KeyError) as e:
         ap.error(str(e))

@@ -72,9 +72,10 @@ class TrackingLiveDoppler(original.LiveDoppler):
                  tracker_settings=None, alert_settings=None, on_alert_event=None,
                  mover_threshold_m_s=None, compensation_mode="causal",
                  comp_lookahead_frames=2, comp_window_frames=6,
-                 cluster_input='hybrid'):
+                 cluster_input='hybrid', *, clock=None):
         super().__init__(output)
         self.shared = shared
+        self.clock = clock
         if compensation_mode not in ('causal', 'offline-window', 'cached-lag', 'stationary-reference'):
             raise ValueError('compensation_mode must be causal, offline-window, cached-lag, or stationary-reference')
         self.compensation_mode = compensation_mode
@@ -97,7 +98,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
         self.track_file = self.alert_file = self.events_file = None
         self.track_log = self.alert_log = self.events_log = None
         self.track_frame_count = 0
-        self.shared.update(alert_decision=self.alert.latest)
+        self.shared.update(alert_decision=self.alert.latest, alert_zone=self.alert.cfg.dashboard_zone())
 
     def imu_sample(self, mono_ns, quat, gyro, accel):
         super().imu_sample(mono_ns, quat, gyro, accel)
@@ -324,7 +325,8 @@ class TrackingLiveDoppler(original.LiveDoppler):
             include_tentative=True)
         tracks['displayed_object_count'] = len({p['track_id'] for p in tracks['object_points']})
         self.shared.update(object_tracking=tracks)
-        lag = max(0.0, time.monotonic() - t)
+        now = time.monotonic() if self.clock is None else self.clock()
+        lag = max(0.0, now - t)
         with self.alert_lock:
             d = self.alert.update(t, fnum, tracks,
                                   imu_pose_available=quat is not None,
@@ -389,6 +391,8 @@ class TrackingLiveDoppler(original.LiveDoppler):
                 self.status = f'FAILED: {type(exc).__name__}: {exc}'
                 print('LIVE TRACKING FAILED:', repr(exc), flush=True)
                 break
+            finally:
+                self.q.task_done()
 
     def run(self, stop):
         if self.output is None:

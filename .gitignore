@@ -15,8 +15,12 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# Generated runs and caches. Existing tracked artifacts remain in Git.
+# New local captures. Shared recordings already tracked in sessions/ stay available.
 /sessions/
+
+# Generated reports, replay exports and caches
+/test_compensate/results/
+/test_compensate/points_moving.csv
 /replays/
 /replays_v*/
 /sweep_campaign_results/

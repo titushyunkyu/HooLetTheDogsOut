@@ -1,14 +1,6 @@
-# HooLetTheDogsOut — add BNO085 to an existing Raspberry Pi live radar dashboard
+# Set up the BNO085 on Raspberry Pi 5
 
-**Use this add-on without overwriting your existing radar parser, dashboard, or Config 04 file.**
-
-These files assume the existing repository root contains:
-
-- `radar_live_dashboard.py` (existing working live dashboard)
-- `dog_radar_point_logger_v2.py` (existing radar decoder)
-- Your tested Config 04 `.cfg` file (use its actual path)
-
-Copy the two `.py` files in this add-on to the same directory as the existing radar files.
+Use this guide for wiring and sensor checks. The [live tracking command](README.md#run-live-tracking-on-the-pi) runs the tracker with motion compensation. The raw logging command below is useful for checking radar and IMU capture.
 
 ## Wiring (turn Pi power OFF first)
 
@@ -59,7 +51,7 @@ Use your **existing working** CLI (Enhanced) and data (Standard) paths. `/dev/tt
 ./.venv/bin/python pi_radar_imu_live.py \
   --cli /dev/ttyUSB0 \
   --data /dev/ttyUSB1 \
-  --cfg configs/04_AOP_range40_tx3dB_cfar4p5.cfg \
+  --cfg ./config04_AOP_8m.cfg \
   --out sessions/combined_test_01 \
   --duration 60 \
   --imu --imu-hz 25
@@ -74,8 +66,8 @@ Inspect output directory:
 - `frames.bin`: original framed UART packets
 - `config_used.cfg`, `metadata.json`
 
-**Important:** No radar/IMU motion compensation is implemented yet. Timestamps are OS read/arrival times, not hardware-synchronized sample times, and IMU acceleration includes gravity. This is a dual-stream logging and visualization milestone.
+The raw logger shows the two sensor streams. Timestamps are OS arrival times, and IMU acceleration includes gravity.
 
 If the script reports `IMU WORKER FAILED`, check sensor setup first; radar logging may continue independently. For `Address already in use`, stop the old dashboard or use a different `--port` (e.g., 5001).
 
-Don't commit `.venv/`, `sessions/`, or binary experiment captures to Git.
+New local captures under `sessions/` are ignored by default. The repository includes selected shared recordings for replay.

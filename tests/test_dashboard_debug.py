@@ -68,8 +68,8 @@ class DebugOverlayTests(unittest.TestCase):
         self.assertIn('id="before"', html)
         self.assertIn('id="after"', html)
         self.assertIn('object_points', html)
-        self.assertIn('8 m ALERT', html)
-        self.assertIn('const XM=5,YM=10', html)
+        self.assertIn('drawAlertZone', html)
+        self.assertIn('const XM=10,YM=10', html)
         self.assertNotIn('id="yz"', html)
         self.assertNotIn('id="algXY"', html)
 

@@ -128,6 +128,7 @@ class TrackerSettings:
         that each remaining point is a real object.
         """
         c = cls(min_points=4, min_distinct_frames=2,
+                min_forward_m=0.0, max_lateral_m=10.0,
                 min_current_cluster_points=2,
                 min_fresh_points_for_object=3,
                 min_strong_observations=3,

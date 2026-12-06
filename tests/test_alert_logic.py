@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from alert_logic import AlertDecisionEngine, AlertSettings
-from object_tracker import WorldObjectTracker
+from object_tracker import TrackerSettings, WorldObjectTracker
 
 
 def track(**overrides):
@@ -59,14 +59,69 @@ class AlertTests(unittest.TestCase):
                 self.assertFalse(r['alert_active'])
                 self.assertEqual(r['state'], 'UNVERIFIED')
 
-    def test_outside_forward_corridor_never_triggers(self):
-        for altered in [track(distance_m=8.5), track(lateral_m=3.2),
+    def test_outside_forward_radius_never_triggers(self):
+        for altered in [track(distance_m=8.5, lateral_m=7.5, forward_m=4.0),
                         track(forward_m=-0.5), track(distance_m=0.4),
                         track(current_points=1), track(supporting_frames=2)]:
             e = AlertDecisionEngine()
             for i in range(12):
                 r = e.update(i*.055, i, frame([altered]), imu_pose_available=True)
                 self.assertFalse(r['alert_active'])
+
+    def test_compensated_tracker_alerts_on_either_side_of_the_old_corridor(self):
+        for side in (-1, 1):
+            tracker = WorldObjectTracker(TrackerSettings.compensated_movers())
+            decider = AlertDecisionEngine(AlertSettings(min_range_m=3.5))
+            for i in range(15):
+                t = i * .055
+                lateral = side * (6.6 - 1.2 * t)
+                raw = [(lateral + .02 * (k % 3), 3.0 + .02 * (k // 3), 0., -1.1, 12.)
+                       for k in range(9)]
+                result = tracker.update(t, i, raw, quat=[0, 0, 0, 1], ego_velocity=[0, 0, 0],
+                                        ego_source='still', doppler_already_compensated=True,
+                                        motion_seed_indices=range(len(raw)), motion_gate_birth=True)
+                decision = decider.update(t, i, result, imu_pose_available=True)
+                if decision['alert_triggered']:
+                    break
+            self.assertTrue(decision['alert_triggered'])
+            self.assertGreater(side * decision['last_alert_objects'][0]['lateral_m'], 5.0)
+
+    def test_optional_narrower_corridor_still_applies(self):
+        self.eng = AlertDecisionEngine(AlertSettings(max_abs_lateral_m=3.0))
+        for i in range(8):
+            result = self.step(i, [track(distance_m=6.4, lateral_m=5.0, forward_m=4.0)])
+            self.assertFalse(result['alert_active'])
+
+    def test_preview_vote_triggers_only_on_first_supported_frame_inside_eight_meters(self):
+        self.eng = AlertDecisionEngine(AlertSettings(min_range_m=3.5, approach_preview_range_m=10.0))
+        measured = dict(radial_m_s=-1., movement_method='doppler', association_kind='pooled')
+        for i, distance in enumerate((8.3, 8.2, 8.1)):
+            r = self.step(i, [track(distance_m=distance, forward_m=distance, **measured)])
+            self.assertFalse(r['alert_active'])
+        r = self.step(3, [track(distance_m=7.99, forward_m=7.98, **measured)])
+        self.assertTrue(r['alert_triggered'])
+
+    def test_preview_vote_requires_matching_fresh_approach_and_trusted_frames(self):
+        measured = dict(radial_m_s=-1., movement_method='doppler', association_kind='pooled')
+        outside = track(distance_m=8.1, forward_m=8.09, **measured)
+        inside = track(distance_m=7.95, forward_m=7.94, **measured)
+        trials = [
+            ('different track', outside, dict(inside, id=2), False),
+            ('receding', dict(outside, radial_m_s=1.), inside, False),
+            ('tentative', dict(outside, confirmed=False), inside, False),
+            ('recovered', outside, dict(inside, association_kind='kalman_guided'), False),
+            ('behind radar', outside, dict(inside, forward_m=-.05), False),
+            ('inside near cutoff', outside, dict(inside, distance_m=3.49, forward_m=3.48), False),
+            ('untrusted frame between votes', outside, inside, True),
+        ]
+        for name, previous, current, gap in trials:
+            with self.subTest(name=name):
+                self.eng = AlertDecisionEngine(AlertSettings(min_range_m=3.5, approach_preview_range_m=10.0))
+                for i in range(3):
+                    self.assertFalse(self.step(i, [previous])['alert_triggered'])
+                if gap:
+                    self.assertFalse(self.step(3, [inside], source='held')['alert_triggered'])
+                self.assertFalse(self.step(3 + gap, [current])['alert_triggered'])
 
     def test_motion_votes_must_be_consecutive_for_first_activation(self):
         statuses = ['moving', 'object', 'moving', 'object', 'moving', 'object',

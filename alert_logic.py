@@ -15,13 +15,16 @@ from dataclasses import dataclass
 import math
 
 
+MAX_VOTE_SEPARATION_S = 0.09
+
+
 @dataclass(frozen=True)
 class AlertSettings:
     # Alert zone is in the moving radar's LOCAL coordinate frame.
     min_range_m: float = 0.70
     max_range_m: float = 8.0
-    min_forward_m: float = 0.50
-    max_abs_lateral_m: float = 3.0
+    min_forward_m: float = 0.0
+    max_abs_lateral_m: float = 8.0
     # Require evidence from several radar frames, not a one-frame noise burst.
     min_pooled_points: int = 6
     min_current_points: int = 6
@@ -43,6 +46,14 @@ class AlertSettings:
     # Fail closed if the processing thread stalls or lags behind the capture.
     stale_timeout_s: float = 0.30
     max_capture_to_process_s: float = 0.25
+    # With two-vote alerts, a confirmed approaching track can earn its first
+    # vote outside the warning range. Its second vote must be in the zone.
+    approach_preview_range_m: float | None = None
+
+    def dashboard_zone(self):
+        """Radar-local bounds used by the alert, also shown in both dashboards."""
+        return dict(min_range=self.min_range_m, max_range=self.max_range_m,
+                    min_forward=self.min_forward_m, max_lateral=self.max_abs_lateral_m)
 
 
 class AlertDecisionEngine:
@@ -59,6 +70,7 @@ class AlertDecisionEngine:
         self.last_frame = None
         self.good_streak = 0
         self.votes = {}
+        self.approach_votes = {}
         self.active = False
         self.last_on_t = float('-inf')
         self.last_verified_t = None
@@ -70,15 +82,20 @@ class AlertDecisionEngine:
         self.last_trigger_by_track = {}
         self.latest = self._result(0.0, None, False, False, 'STARTING', 'Waiting for radar', [], 0.0)
 
-    def _in_zone(self, tr):
+    def _in_zone(self, tr, *, max_range=None):
+        far = self.cfg.max_range_m if max_range is None else max_range
+        lateral = self.cfg.max_abs_lateral_m
+        if lateral >= self.cfg.max_range_m:
+            # Keep the larger approach preview radial as well.
+            lateral = max(lateral, far)
         try:
             r = float(tr['distance_m'])
             x = float(tr['lateral_m'])
             y = float(tr['forward_m'])
             return (math.isfinite(r) and math.isfinite(x) and math.isfinite(y)
-                    and self.cfg.min_range_m <= r <= self.cfg.max_range_m
+                    and self.cfg.min_range_m <= r <= far
                     and y >= self.cfg.min_forward_m
-                    and abs(x) <= self.cfg.max_abs_lateral_m)
+                    and abs(x) <= lateral)
         except (KeyError, TypeError, ValueError):
             return False
 
@@ -92,6 +109,30 @@ class AlertDecisionEngine:
                 and int(tr.get('recent_strong_observations', 0)) >= c.min_recent_strong_observations
                 and float(tr.get('age_s', 0)) >= c.min_track_age_s
                 and float(tr.get('measurement_age_s', 99)) <= 0.15)
+
+    @staticmethod
+    def _fresh_approach(tr):
+        radial = tr.get('radial_m_s')
+        return (tr.get('status') == 'moving' and tr.get('movement_method') == 'doppler'
+                and tr.get('association_kind') == 'pooled'
+                and float(tr.get('measurement_age_s', 99)) <= 0.001
+                and radial is not None and math.isfinite(radial) and radial < 0)
+
+    def _crossing_votes(self, t, tracks, eligible, can_vote):
+        c = self.cfg
+        previous = self.approach_votes
+        self.approach_votes = {}
+        if not can_vote or c.moving_votes != 2 or c.approach_preview_range_m is None:
+            return set()
+        preview = [tr for tr in tracks
+                   if self._in_zone(tr, max_range=c.approach_preview_range_m)
+                   and float(tr['distance_m']) > c.max_range_m
+                   and self._supported(tr) and self._fresh_approach(tr)]
+        if len(eligible) + len(preview) > c.max_simultaneous_moving_tracks:
+            return set()
+        self.approach_votes = {int(tr['id']): t for tr in preview}
+        return {int(tr['id']) for tr in eligible if self._fresh_approach(tr)
+                and 1e-5 < t - previous.get(int(tr['id']), -math.inf) <= MAX_VOTE_SEPARATION_S}
 
     def _result(self, t, fnum, presence, triggered, state, reason, ids, lag):
         return dict(frame_num=fnum, host_monotonic_s=round(float(t), 6),
@@ -128,9 +169,9 @@ class AlertDecisionEngine:
         tracks = result.get('tracks') or []
         in_zone = [tr for tr in tracks if self._in_zone(tr)]
         presence = any(self._supported(tr) for tr in in_zone)
+        can_vote = good and self.good_streak >= c.min_consecutive_good_frames
         eligible = [tr for tr in in_zone if self._supported(tr) and
-                    tr.get('status') == 'moving'] if good and \
-                   self.good_streak >= c.min_consecutive_good_frames else []
+                    tr.get('status') == 'moving'] if can_vote else []
         # Keep positive evidence for a short sliding window, rather than
         # erasing every vote after a single missed cluster. Ineligible frames
         # NEVER create votes. Expired votes cannot trigger a new alert.
@@ -148,10 +189,11 @@ class AlertDecisionEngine:
                 if not history or t > history[-1] + 1e-5:
                     history.append(t)
         self.votes = next_votes if good else {}
-        verified = sorted(tid for tid, votes in self.votes.items()
-                          if len(votes) >= c.moving_votes and
-                          t - votes[-1] < 0.11 and
-                          votes[-1] - votes[-2] <= 0.09) if not ambiguous else []
+        verified = {tid for tid, votes in self.votes.items()
+                    if len(votes) >= c.moving_votes and
+                    t - votes[-1] < 0.11 and
+                    votes[-1] - votes[-2] <= MAX_VOTE_SEPARATION_S} if not ambiguous else set()
+        verified = sorted(verified | self._crossing_votes(t, tracks, eligible, can_vote and not ambiguous))
         event = None
         triggered = False
         if verified:
@@ -223,6 +265,7 @@ class AlertDecisionEngine:
         was_active = self.active
         self.active = False
         self.votes.clear()
+        self.approach_votes.clear()
         self.good_streak = 0
         self.last_verified_t = None
         self.last_verified_ids = []

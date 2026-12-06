@@ -278,7 +278,7 @@
       <figure class="panel">
         <div class="plot-heading"><h2 id="final-title">Final tracked objects</h2><span class="plot-count" id="mfinal">–</span></div>
         <canvas id="final" role="img" aria-labelledby="final-title" aria-describedby="chart-axes final-key mfinal"></canvas>
-        <figcaption id="final-key">Moving, weak and tentative tracks are labeled. The dotted warning outline is a slice at radar height.</figcaption>
+        <figcaption id="final-key"><span id="alert-corridor">Alert zone at radar height.</span></figcaption>
       </figure>
     </section>
 
@@ -360,6 +360,7 @@
     const meta = data.meta ?? {};
     const slider = get('slider');
     const play = get('play');
+    const speedControl = get('speed');
     const pointInput = get('point-number');
     const announcement = get('announcement');
     const dropoutFrames = frames.flatMap((frame, index) =>
@@ -367,7 +368,11 @@
     let frameIndex = 0;
     let selectedPoint = null;
     let showPredictions = false;
-    let playbackSpeed = 1;
+    let playbackSpeed = meta.playback_speed ?? 1;
+    if (!Array.from(speedControl.options).some(option => Number(option.value) === playbackSpeed)) {
+      speedControl.add(new Option(playbackSpeed + '×', playbackSpeed));
+    }
+    speedControl.value = playbackSpeed;
     let playing = false;
     let anchorWall = 0;
     let anchorTime = 0;
@@ -486,7 +491,7 @@
       return {x: px, y: py};
     }
 
-    function trace(chart, points, color, {dash = [], width = 1.5, closed = false} = {}) {
+    function trace(chart, points, color, {dash = [], width = 1.5} = {}) {
       if (points.length < 2 || !points.every(positionValid)) return;
       const {ctx, x, y} = chart;
       ctx.strokeStyle = color;
@@ -495,7 +500,6 @@
       ctx.beginPath();
       ctx.moveTo(x(points[0][0]), y(points[0][1]));
       for (const [a, b] of points.slice(1)) ctx.lineTo(x(a), y(b));
-      if (closed) ctx.closePath();
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -596,24 +600,10 @@
       }
     }
 
-    function drawWarningZone(chart) {
-      const zone = meta.alert_zone;
-      if (!zone || zone.min_range > zone.max_range) return;
-      const {min_range: near, max_range: far, min_forward: forward, max_lateral: lateral} = zone;
-      const innerRadius = Math.max(0, near);
-      const limit = Math.min(lateral, Math.sqrt(Math.max(0, far ** 2 - forward ** 2)));
-      const lower = [];
-      const upper = [];
-      for (let sample = 0; sample <= 40; sample += 1) {
-        const x = limit * (sample / 20 - 1);
-        lower.push([x, Math.max(forward, Math.sqrt(Math.max(0, innerRadius ** 2 - x ** 2)))]);
-        upper.push([x, Math.sqrt(Math.max(0, far ** 2 - x ** 2))]);
-      }
-      trace(chart, lower.concat(upper.reverse()), palette.axis, {dash: [2, 4], width: 1, closed: true});
-    }
+    /* ALERT_ZONE_GUIDES */
 
     function drawFinal(chart, frame) {
-      drawWarningZone(chart);
+      drawAlertZone(chart, meta.alert_zone, palette);
       for (const track of frame.tentative ?? []) {
         groupPoints(chart, frame.raw, track.members, palette.tentative);
         ring(chart, track.xy, palette.tentative, '#' + track.id + ' tentative');
@@ -878,7 +868,7 @@
     get('next').addEventListener('click', () => seek(frameIndex + 1));
     get('last').addEventListener('click', () => seek(frames.length - 1));
     slider.addEventListener('input', () => seek(slider.valueAsNumber));
-    get('speed').addEventListener('change', event => {
+    speedControl.addEventListener('change', event => {
       playbackSpeed = Number(event.target.value);
       if (playing) setAnchor();
     });
@@ -914,9 +904,10 @@
     text('configuration', meta.config_id == null ? 'Baseline' : 'Sweep #' + meta.config_id);
     text('threshold', units(meta.threshold, 'm/s'));
     text('min-range', units(meta.min_range, 'm', 1));
+    if (meta.alert_zone) text('alert-corridor', alertZoneCaption(meta.alert_zone));
     text('processed', count(frames.length) + (Number.isFinite(meta.source_frames) ? ' of ' + count(meta.source_frames) : ''));
     document.querySelectorAll('[data-replay-control]').forEach(element => { element.disabled = false; });
-    play.disabled = get('speed').disabled = slider.disabled = frames.length < 2;
+    play.disabled = speedControl.disabled = slider.disabled = frames.length < 2;
     slider.max = frames.length - 1;
     readPalette();
     for (const query of ['(prefers-color-scheme: dark)', '(forced-colors: active)']) {

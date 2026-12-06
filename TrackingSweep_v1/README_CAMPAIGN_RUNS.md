@@ -24,8 +24,7 @@ campaign_data/C18R03_11022026/points.csv
 
 ## Install
 
-Extract `HooLetTheDogsOut_CampaignSweep_v1_1.zip` to `C:\capstone\HooLetTheDogsOut`, preserving `TrackingSweep_v1/`.
-The existing `sweep_tracking_v13.py` is included, plus `sweep_campaign_runs.py` and two example grids.
+Install the desktop Python dependencies from the [project setup guide](../README.md#set-up-python). The checkout includes both sweep scripts and the example grids.
 
 PowerShell commands, from repository root:
 

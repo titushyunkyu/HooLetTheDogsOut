@@ -18,13 +18,13 @@ from radar_live_dashboard import SharedState
 
 
 class LiveDemoTests(unittest.TestCase):
-    def test_two_plots_only_and_10m_8m_line(self):
+    def test_two_plots_only_and_range_overlay(self):
         s = build_live_dashboard()
         self.assertEqual(s.count('<canvas '), 2)
         self.assertIn('id="before"', s)
         self.assertIn('id="after"', s)
-        self.assertIn('const XM=5,YM=10', s)
-        self.assertIn('8 m ALERT', s)
+        self.assertIn('const XM=10,YM=10', s)
+        self.assertIn('drawAlertZone({ctx,x:xpx,y:ypx},zone,palette,YM)', s)
         self.assertIn("(o.object_points||[])", s)
 
     def test_after_only_fresh_confirmed_mover_points(self):
@@ -121,6 +121,10 @@ class LiveDemoTests(unittest.TestCase):
                  patch.object(app,'parse_ti_target_tlvs',lambda *_:([],[],None)), \
                  patch('sys.argv',argv), patch.object(app.time,'sleep',lambda *_:None):
                 app.main()
+            self.assertEqual(app.LIVE.alert.cfg.approach_preview_range_m, 10.0)
+            self.assertEqual(app.LIVE.shared.snapshot()['alert_zone'], {
+                'min_range': 3.5, 'max_range': 8.0, 'min_forward': 0.0, 'max_lateral': 8.0,
+            })
             self.assertFalse(wouldbe.exists())
             self.assertFalse((folder/'sessions').exists())
             self.assertEqual(sorted(p.name for p in folder.iterdir()),['radar.cfg'])

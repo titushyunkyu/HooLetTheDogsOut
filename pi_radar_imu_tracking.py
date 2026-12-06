@@ -244,6 +244,68 @@ def handler_for(shared):
     return Handler
 
 
+def add_tracking_arguments(ap):
+    ap.add_argument('--alert-lateral-m', type=float, default=AlertSettings.max_abs_lateral_m,
+                    help='Optional lateral limit in meters (default: 8 m allows the full forward radius)')
+    ap.add_argument('--alert-moving-votes', type=int, default=2,
+                    help='Consecutive moving detections before alert (default: 2)')
+    ap.add_argument('--min-object-range-m', type=float, default=3.5,
+                    help='Ignore objects nearer than this 3D radar distance for tracking AND alerts (default: 3.5 m)')
+    ap.add_argument('--mover-threshold', type=float, default=None,
+                    help='Minimum abs compensated Doppler for is_mover; defaults to teammate compensate.py MOVER_MIN_SPEED (0.5 m/s)')
+    ap.add_argument('--compensation-mode', choices=('causal', 'offline-window', 'cached-lag', 'stationary-reference'), default='causal',
+                    help='causal: current estimator; offline-window: full original two-pass per window; cached-lag: faster guided window mode')
+    ap.add_argument('--comp-lookahead-frames', type=int, default=2,
+                    help='Future radar frames to wait for in offline-window mode (default 2, about 110 ms)')
+    ap.add_argument('--comp-window-frames', type=int, default=6,
+                    help='Total frame window for offline pipeline (default 6); larger costs more CPU')
+    ap.add_argument('--cluster-input', choices=('hybrid', 'movers'), default='hybrid',
+                    help='hybrid: spatial DBSCAN on all trusted compensated points with motion seeds; movers: legacy moving-points-only baseline')
+    ap.add_argument('--confirm-trajectory-motion', action='store_true',
+                    help='EXPERIMENTAL: require centroid translation consistent with compensated Doppler before moving-track status; may miss small dogs')
+    ap.add_argument('--no-kalman-guided-recovery', action='store_true',
+                    help='A/B baseline: disable v14 Kalman-neighborhood recovery (keeps v13 cluster reacquisition)')
+    ap.add_argument('--no-tentative-guided-recovery', action='store_true',
+                    help='A/B v14 baseline: keep confirmed Kalman recovery but disable v15 tentative ROI support')
+    ap.add_argument('--strict-tracking', action='store_true',
+                    help='High-specificity lab preset: multi-frame cluster birth and Doppler-only motion; may miss small or lateral targets')
+
+
+def build_tracker(args, shared, output=None, *, clock=None):
+    tracking_settings = TrackerSettings.compensated_movers(strict=args.strict_tracking)
+    # Display and track objects up to 10 m. The independent alert policy
+    # remains capped at 8 m; actual sensor range depends on TI .cfg.
+    tracking_settings.max_range_m = 10.0
+    tracking_settings.min_range_m = args.min_object_range_m
+    tracking_settings.require_motion_displacement = args.confirm_trajectory_motion
+    tracking_settings.kalman_guided_recovery = not args.no_kalman_guided_recovery
+    tracking_settings.tentative_guided_recovery = not args.no_tentative_guided_recovery
+    if args.strict_tracking:
+        settings = AlertSettings(min_range_m=args.min_object_range_m,
+                                 max_abs_lateral_m=args.alert_lateral_m,
+                                 moving_votes=args.alert_moving_votes,
+                                 approach_preview_range_m=tracking_settings.max_range_m,
+                                 min_pooled_points=6, min_current_points=4,
+                                 min_supporting_frames=3,
+                                 min_recent_strong_observations=4)
+    else:
+        settings = AlertSettings(min_range_m=args.min_object_range_m,
+                                 max_abs_lateral_m=args.alert_lateral_m,
+                                 moving_votes=args.alert_moving_votes,
+                                 approach_preview_range_m=tracking_settings.max_range_m,
+                                 min_pooled_points=4, min_current_points=3,
+                                 min_supporting_frames=2,
+                                 min_recent_strong_observations=3)
+    return live_doppler.TrackingLiveDoppler(output, shared,
+              assume_stationary=args.assume_stationary,
+              tracker_settings=tracking_settings, alert_settings=settings,
+              mover_threshold_m_s=args.mover_threshold,
+              compensation_mode=args.compensation_mode,
+              comp_lookahead_frames=args.comp_lookahead_frames,
+              comp_window_frames=args.comp_window_frames,
+              cluster_input=args.cluster_input, clock=clock)
+
+
 def main():
     ap = argparse.ArgumentParser(description='Live radar + compensated moving-object tracking on Pi 5')
     ap.add_argument('--cli', required=True, help='Enhanced USB serial path')
@@ -263,30 +325,7 @@ def main():
                     help='Unsupported for alert mode: motion compensation is required')
     ap.add_argument('--no-dashboard', action='store_true',
                     help='Run sensors and detection without a browser server')
-    ap.add_argument('--alert-lateral-m', type=float, default=3.0,
-                    help='Alert corridor half-width in meters (default: 3.0)')
-    ap.add_argument('--alert-moving-votes', type=int, default=2,
-                    help='Consecutive moving detections before alert (default: 2)')
-    ap.add_argument('--min-object-range-m', type=float, default=0.45,
-                    help='Ignore objects nearer than this 3D radar distance for tracking AND alerts; try 3.5 or 4.0 m (default 0.45)')
-    ap.add_argument('--mover-threshold', type=float, default=None,
-                    help='Minimum abs compensated Doppler for is_mover; defaults to teammate compensate.py MOVER_MIN_SPEED (0.5 m/s)')
-    ap.add_argument('--compensation-mode', choices=('causal', 'offline-window', 'cached-lag', 'stationary-reference'), default='causal',
-                    help='causal: current estimator; offline-window: full original two-pass per window; cached-lag: faster guided window mode')
-    ap.add_argument('--comp-lookahead-frames', type=int, default=2,
-                    help='Future radar frames to wait for in offline-window mode (default 2, about 110 ms)')
-    ap.add_argument('--comp-window-frames', type=int, default=6,
-                    help='Total frame window for offline pipeline (default 6); larger costs more CPU')
-    ap.add_argument('--cluster-input', choices=('hybrid', 'movers'), default='hybrid',
-                    help='hybrid: spatial DBSCAN on all trusted compensated points with motion seeds; movers: legacy moving-points-only baseline')
-    ap.add_argument('--confirm-trajectory-motion', action='store_true',
-                    help='EXPERIMENTAL: require centroid translation consistent with compensated Doppler before moving-track status; may miss small dogs')
-    ap.add_argument('--no-kalman-guided-recovery', action='store_true',
-                    help='A/B baseline: disable v14 Kalman-neighborhood recovery (keeps v13 cluster reacquisition)')
-    ap.add_argument('--no-tentative-guided-recovery', action='store_true',
-                    help='A/B v14 baseline: keep confirmed Kalman recovery but disable v15 tentative ROI support')
-    ap.add_argument('--strict-tracking', action='store_true',
-                    help='High-specificity lab preset: multi-frame cluster birth and Doppler-only motion; may miss small or lateral targets')
+    add_tracking_arguments(ap)
     args = ap.parse_args()
     if args.comp_lookahead_frames < 1 or args.comp_window_frames < args.comp_lookahead_frames + 3:
         ap.error('offline-window requires lookahead >=1 and at least two past frames')
@@ -328,6 +367,7 @@ def main():
         'compensation_mode': args.compensation_mode,
         'comp_lookahead_frames': args.comp_lookahead_frames,
             'min_object_range_m': args.min_object_range_m,
+            'alert_lateral_m': args.alert_lateral_m,
             'moving_point_speed_threshold_override': args.mover_threshold,
             'plot_forward_m': 10.0, 'alert_range_m': 8.0,
             'haptic_output': 'not integrated',
@@ -339,33 +379,12 @@ def main():
                   imu_samples=0, last_imu_quat=None)
     stop = threading.Event()
     global LIVE
-    tracking_settings = TrackerSettings.compensated_movers(strict=args.strict_tracking)
-    # Display and track objects up to 10 m. The independent alert policy
-    # remains capped at 8 m; actual sensor range depends on TI .cfg.
-    tracking_settings.max_range_m = 10.0
-    tracking_settings.min_range_m = args.min_object_range_m
-    tracking_settings.require_motion_displacement = args.confirm_trajectory_motion
-    tracking_settings.kalman_guided_recovery = not args.no_kalman_guided_recovery
-    tracking_settings.tentative_guided_recovery = not args.no_tentative_guided_recovery
     print('KALMAN GUIDED RECOVERY:', 'OFF (baseline)' if args.no_kalman_guided_recovery else
           'ON (confirmed and tentative point recovery; no new motion votes)', flush=True)
     print('TENTATIVE GUIDED RECOVERY:', 'OFF (v14-style)' if args.no_tentative_guided_recovery
           else 'ON (visual support only, no track confirmation or alerts)',flush=True)
     if args.strict_tracking:
-        settings = AlertSettings(min_range_m=args.min_object_range_m,
-                                 max_abs_lateral_m=args.alert_lateral_m,
-                                 moving_votes=args.alert_moving_votes,
-                                 min_pooled_points=6, min_current_points=4,
-                                 min_supporting_frames=3,
-                                 min_recent_strong_observations=4)
         print('STRICT post-comp mover mode: more repeated filtered points required; may miss distant dogs.', flush=True)
-    else:
-        settings = AlertSettings(min_range_m=args.min_object_range_m,
-                                 max_abs_lateral_m=args.alert_lateral_m,
-                                 moving_votes=args.alert_moving_votes,
-                                 min_pooled_points=4, min_current_points=3,
-                                 min_supporting_frames=2,
-                                 min_recent_strong_observations=3)
     print(f'OBJECT RANGE: ignore returns closer than {args.min_object_range_m:.2f} m '
           '(3D radar-relative distance; raw dashboard still shows everything).', flush=True)
     print('CLUSTERING INPUT:', args.cluster_input,
@@ -381,14 +400,7 @@ def main():
               f'Expected buffering ~{55*args.comp_lookahead_frames} ms plus compute time; '
               'alert still fails closed when capture-to-process exceeds 250 ms.', flush=True)
     print('RECORDING:', ('enabled -> '+str(output)) if output is not None else 'OFF (memory only)', flush=True)
-    LIVE = live_doppler.TrackingLiveDoppler(output, shared,
-              assume_stationary=args.assume_stationary,
-              tracker_settings=tracking_settings, alert_settings=settings,
-              mover_threshold_m_s=args.mover_threshold,
-              compensation_mode=args.compensation_mode,
-              comp_lookahead_frames=args.comp_lookahead_frames,
-              comp_window_frames=args.comp_window_frames,
-              cluster_input=args.cluster_input)
+    LIVE = build_tracker(args, shared, output)
     processing_thread = threading.Thread(target=LIVE.run, args=(stop,), daemon=True)
     processing_thread.start()
     imu_thread = None
