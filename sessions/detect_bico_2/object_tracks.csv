@@ -1,0 +1,1 @@
+host_monotonic_s,frame_num,object_id,status,confirmed,lateral_m,forward_m,distance_m,world_x_m,world_y_m,world_z_m,speed_m_s,radial_m_s,pooled_points,current_points,supporting_frames,track_hits,ego_source,imu_pose_available,current_point_indices

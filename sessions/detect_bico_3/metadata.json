@@ -1,0 +1,17 @@
+{
+  "host_start_utc": "2026-12-03T17:26:36.795761+00:00",
+  "cli_port": "/dev/ttyUSB0",
+  "data_port": "/dev/ttyUSB1",
+  "imu_enabled": true,
+  "imu_transport": "BNO085 I2C",
+  "imu_requested_hz": 25.0,
+  "strict_tracking": false,
+  "clustering_input": "hybrid",
+  "compensation_mode": "cached-lag",
+  "comp_lookahead_frames": 2,
+  "min_object_range_m": 2.0,
+  "moving_point_speed_threshold_override": 0.35,
+  "plot_forward_m": 10.0,
+  "alert_range_m": 8.0,
+  "haptic_output": "DRV2605L on alert events"
+}

@@ -1,0 +1,7 @@
+host_time_utc,host_monotonic_s,frame_num,event,reason,moving_track_ids
+2026-12-03T17:26:51.711013+00:00,3935.0182,188,ON,Persistent independently-moving track in forward zone,1
+2026-12-03T17:26:53.746961+00:00,3937.051615,225,OFF,Confirmed cluster; independent motion not sufficiently verified,
+2026-12-03T17:27:02.540727+00:00,3945.838756,385,ON,Persistent independently-moving track in forward zone,6
+2026-12-03T17:27:03.434109+00:00,3946.728827,401,OFF,No confirmed supported object in forward zone,
+2026-12-03T17:27:08.765644+00:00,3952.061276,498,ON,Persistent independently-moving track in forward zone,9
+2026-12-03T17:27:09.985520+00:00,3953.271768,520,OFF,No confirmed supported object in forward zone,

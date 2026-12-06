@@ -1,0 +1,1 @@
+host_monotonic_s,frame_num,object_detected,alert_active,alert_triggered,state,reason,event,moving_track_ids,good_quality_frames,capture_to_process_ms

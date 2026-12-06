@@ -1,0 +1,33 @@
+host_time_utc,host_monotonic_s,frame_num,event,reason,moving_track_ids
+2026-12-03T17:02:39.255649+00:00,2482.532217,405,ON,Persistent independently-moving track in forward zone,9
+2026-12-03T17:02:39.924164+00:00,2483.378586,415,OFF,Radar frames stopped or processing stalled,
+2026-12-03T17:02:59.694486+00:00,2502.990411,777,ON,Persistent independently-moving track in forward zone,41
+2026-12-03T17:03:00.622458+00:00,2503.916613,794,OFF,No confirmed supported object in forward zone,
+2026-12-03T17:03:01.677645+00:00,2504.969039,813,ON,Persistent independently-moving track in forward zone,42
+2026-12-03T17:03:03.225770+00:00,2506.505582,841,OFF,No confirmed supported object in forward zone,
+2026-12-03T17:03:12.056110+00:00,2515.356401,1002,ON,Persistent independently-moving track in forward zone,44
+2026-12-03T17:03:12.842770+00:00,2516.13097,1016,OFF,Confirmed cluster; independent motion not sufficiently verified,
+2026-12-03T17:03:27.117612+00:00,2530.423277,1276,ON,Persistent independently-moving track in forward zone,47
+2026-12-03T17:03:27.872464+00:00,2531.16154,1289,OFF,Confirmed cluster; independent motion not sufficiently verified,
+2026-12-03T17:03:31.423808+00:00,2534.72627,1354,ON,Persistent independently-moving track in forward zone,49
+2026-12-03T17:03:32.129260+00:00,2535.433699,1367,OFF,No confirmed supported object in forward zone,
+2026-12-03T17:04:05.408403+00:00,2568.708707,1972,ON,Persistent independently-moving track in forward zone,51
+2026-12-03T17:04:06.516991+00:00,2569.816093,1992,OFF,Confirmed cluster; independent motion not sufficiently verified,
+2026-12-03T17:04:10.481476+00:00,2573.714662,2063,ON,Persistent independently-moving track in forward zone,51
+2026-12-03T17:04:11.051997+00:00,2574.324199,2074,OFF,Confirmed cluster; independent motion not sufficiently verified,
+2026-12-03T17:05:17.345706+00:00,2640.653195,3280,ON,Persistent independently-moving track in forward zone,91
+2026-12-03T17:05:20.708641+00:00,2644.009376,3341,OFF,No confirmed supported object in forward zone,
+2026-12-03T17:05:49.586739+00:00,2672.885094,3866,ON,Persistent independently-moving track in forward zone,102
+2026-12-03T17:05:50.674654+00:00,2673.926174,3885,OFF,No confirmed supported object in forward zone,
+2026-12-03T17:05:59.765647+00:00,2683.060685,4051,ON,Persistent independently-moving track in forward zone,108
+2026-12-03T17:06:01.952237+00:00,2685.247254,4091,OFF,No confirmed supported object in forward zone,
+2026-12-03T17:06:34.120808+00:00,2717.405218,4675,ON,Persistent independently-moving track in forward zone,119
+2026-12-03T17:06:36.843785+00:00,2720.127817,4725,OFF,No confirmed supported object in forward zone,
+2026-12-03T17:06:52.583776+00:00,2735.855587,5011,ON,Persistent independently-moving track in forward zone,125
+2026-12-03T17:06:53.288036+00:00,2736.564214,5024,OFF,Confirmed cluster; independent motion not sufficiently verified,
+2026-12-03T17:06:57.843742+00:00,2741.13595,5107,ON,Persistent independently-moving track in forward zone,131
+2026-12-03T17:06:58.552831+00:00,2741.853488,5120,OFF,No confirmed supported object in forward zone,
+2026-12-03T17:07:21.880662+00:00,2765.166979,5544,ON,Persistent independently-moving track in forward zone,134
+2026-12-03T17:07:24.613454+00:00,2767.917641,5594,OFF,No confirmed supported object in forward zone,
+2026-12-03T17:07:34.466219+00:00,2777.76562,5773,ON,Persistent independently-moving track in forward zone,139
+2026-12-03T17:07:35.817494+00:00,2779.103095,5797,OFF,Confirmed cluster; independent motion not sufficiently verified,

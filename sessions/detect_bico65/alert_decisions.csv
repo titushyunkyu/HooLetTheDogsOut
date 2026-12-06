@@ -1,0 +1,386 @@
+host_monotonic_s,frame_num,object_detected,alert_active,alert_triggered,state,reason,event,moving_track_ids,good_quality_frames,capture_to_process_ms
+4169.079626,4,0,0,0,CLEAR,No confirmed supported object in forward zone,,,1,195.6
+4169.130401,5,0,0,0,CLEAR,No confirmed supported object in forward zone,,,2,174.6
+4169.188523,6,0,0,0,CLEAR,No confirmed supported object in forward zone,,,3,134.8
+4169.271102,7,0,0,0,CLEAR,No confirmed supported object in forward zone,,,4,113.0
+4169.302575,8,0,0,0,CLEAR,No confirmed supported object in forward zone,,,5,139.5
+4169.355405,9,0,0,0,CLEAR,No confirmed supported object in forward zone,,,6,132.1
+4169.408602,10,0,0,0,CLEAR,No confirmed supported object in forward zone,,,7,134.6
+4169.463786,11,0,0,0,CLEAR,No confirmed supported object in forward zone,,,8,131.7
+4169.518502,12,0,0,0,CLEAR,No confirmed supported object in forward zone,,,9,133.3
+4169.571753,13,0,0,0,CLEAR,No confirmed supported object in forward zone,,,10,148.3
+4169.628394,14,0,0,0,CLEAR,No confirmed supported object in forward zone,,,11,133.4
+4169.684775,15,0,0,0,CLEAR,No confirmed supported object in forward zone,,,12,133.4
+4169.74179,16,0,0,0,CLEAR,No confirmed supported object in forward zone,,,13,133.3
+4169.796417,17,0,0,0,CLEAR,No confirmed supported object in forward zone,,,14,132.7
+4169.851519,18,0,0,0,CLEAR,No confirmed supported object in forward zone,,,15,136.6
+4169.907643,19,0,0,0,CLEAR,No confirmed supported object in forward zone,,,16,145.9
+4169.961626,20,0,0,0,CLEAR,No confirmed supported object in forward zone,,,17,144.2
+4170.016622,21,0,0,0,CLEAR,No confirmed supported object in forward zone,,,18,133.2
+4170.070409,22,0,0,0,CLEAR,No confirmed supported object in forward zone,,,19,135.5
+4170.127774,23,0,0,0,CLEAR,No confirmed supported object in forward zone,,,20,135.2
+4170.182769,24,0,0,0,CLEAR,No confirmed supported object in forward zone,,,21,147.3
+4170.237614,25,0,0,0,CLEAR,No confirmed supported object in forward zone,,,22,131.9
+4170.292436,26,0,0,0,CLEAR,No confirmed supported object in forward zone,,,23,136.3
+4170.347416,27,0,0,0,CLEAR,No confirmed supported object in forward zone,,,24,135.6
+4170.403812,28,0,0,0,CLEAR,No confirmed supported object in forward zone,,,25,131.7
+4170.458795,29,0,0,0,CLEAR,No confirmed supported object in forward zone,,,26,146.5
+4170.511797,30,0,0,0,CLEAR,No confirmed supported object in forward zone,,,27,131.3
+4170.566623,31,0,0,0,CLEAR,No confirmed supported object in forward zone,,,28,136.8
+4170.619599,32,0,0,0,CLEAR,No confirmed supported object in forward zone,,,29,156.3
+4170.67683,33,0,0,0,CLEAR,No confirmed supported object in forward zone,,,30,135.8
+4170.737447,34,0,0,0,CLEAR,No confirmed supported object in forward zone,,,31,144.3
+4170.787664,35,0,0,0,CLEAR,No confirmed supported object in forward zone,,,32,134.3
+4170.8394,36,0,0,0,CLEAR,No confirmed supported object in forward zone,,,33,127.0
+4170.894603,37,0,0,0,CLEAR,No confirmed supported object in forward zone,,,34,131.5
+4170.944476,38,0,0,0,CLEAR,No confirmed supported object in forward zone,,,35,139.2
+4171.001703,39,0,0,0,CLEAR,No confirmed supported object in forward zone,,,36,147.5
+4171.060496,40,0,0,0,CLEAR,No confirmed supported object in forward zone,,,37,129.0
+4171.113522,41,0,0,0,CLEAR,No confirmed supported object in forward zone,,,38,132.5
+4171.166524,42,0,0,0,CLEAR,No confirmed supported object in forward zone,,,39,135.0
+4171.223531,43,0,0,0,CLEAR,No confirmed supported object in forward zone,,,40,138.7
+4171.278714,44,0,0,0,CLEAR,No confirmed supported object in forward zone,,,41,138.5
+4171.335719,45,0,0,0,CLEAR,No confirmed supported object in forward zone,,,42,149.0
+4171.390723,46,0,0,0,CLEAR,No confirmed supported object in forward zone,,,43,146.0
+4171.449524,47,0,0,0,CLEAR,No confirmed supported object in forward zone,,,44,154.1
+4171.511576,48,0,0,0,CLEAR,No confirmed supported object in forward zone,,,45,127.3
+4171.563446,49,0,0,0,CLEAR,No confirmed supported object in forward zone,,,46,141.4
+4171.612736,50,0,0,0,CLEAR,No confirmed supported object in forward zone,,,47,150.5
+4171.668513,51,0,0,0,CLEAR,No confirmed supported object in forward zone,,,48,137.4
+4171.730772,52,0,0,0,CLEAR,No confirmed supported object in forward zone,,,49,133.9
+4171.779765,53,0,0,0,CLEAR,No confirmed supported object in forward zone,,,50,159.2
+4171.837625,54,0,0,0,CLEAR,No confirmed supported object in forward zone,,,51,153.4
+4171.895666,55,0,0,0,CLEAR,No confirmed supported object in forward zone,,,52,138.0
+4171.949798,56,0,0,0,CLEAR,No confirmed supported object in forward zone,,,53,135.9
+4172.00631,57,0,0,0,CLEAR,No confirmed supported object in forward zone,,,54,142.1
+4172.055356,58,0,0,0,CLEAR,No confirmed supported object in forward zone,,,55,141.6
+4172.116039,59,0,0,0,CLEAR,No confirmed supported object in forward zone,,,56,144.9
+4172.170149,60,0,0,0,CLEAR,No confirmed supported object in forward zone,,,57,153.8
+4172.230334,61,0,0,0,CLEAR,No confirmed supported object in forward zone,,,58,142.6
+4172.281944,62,0,0,0,CLEAR,No confirmed supported object in forward zone,,,59,152.2
+4172.339306,63,0,0,0,CLEAR,No confirmed supported object in forward zone,,,60,141.5
+4172.390487,64,0,0,0,CLEAR,No confirmed supported object in forward zone,,,61,140.7
+4172.450311,65,0,0,0,CLEAR,No confirmed supported object in forward zone,,,62,138.4
+4172.50303,66,0,0,0,CLEAR,No confirmed supported object in forward zone,,,63,140.3
+4172.563235,67,0,0,0,CLEAR,No confirmed supported object in forward zone,,,64,147.6
+4172.614952,68,0,0,0,CLEAR,No confirmed supported object in forward zone,,,65,145.0
+4172.67689,69,0,0,0,CLEAR,No confirmed supported object in forward zone,,,66,142.6
+4172.730276,70,0,0,0,CLEAR,No confirmed supported object in forward zone,,,67,145.0
+4172.78626,71,0,0,0,CLEAR,No confirmed supported object in forward zone,,,68,148.9
+4172.83915,72,0,0,0,CLEAR,No confirmed supported object in forward zone,,,69,135.4
+4172.894785,73,0,0,0,CLEAR,No confirmed supported object in forward zone,,,70,146.9
+4172.943089,74,0,0,0,CLEAR,No confirmed supported object in forward zone,,,71,145.9
+4173.006443,75,0,0,0,CLEAR,No confirmed supported object in forward zone,,,72,140.4
+4173.055885,76,0,0,0,CLEAR,No confirmed supported object in forward zone,,,73,146.1
+4173.114558,77,0,0,0,CLEAR,No confirmed supported object in forward zone,,,74,140.9
+4173.169757,78,0,0,0,CLEAR,No confirmed supported object in forward zone,,,75,138.9
+4173.220659,79,0,0,0,CLEAR,No confirmed supported object in forward zone,,,76,143.2
+4173.275432,80,0,0,0,CLEAR,No confirmed supported object in forward zone,,,77,141.2
+4173.332422,81,0,0,0,CLEAR,No confirmed supported object in forward zone,,,78,143.7
+4173.387452,82,0,0,0,CLEAR,No confirmed supported object in forward zone,,,79,136.1
+4173.440536,83,0,0,0,CLEAR,No confirmed supported object in forward zone,,,80,154.1
+4173.490397,84,0,0,0,CLEAR,No confirmed supported object in forward zone,,,81,153.7
+4173.549217,85,0,0,0,CLEAR,No confirmed supported object in forward zone,,,82,147.8
+4173.605282,86,0,0,0,CLEAR,No confirmed supported object in forward zone,,,83,140.8
+4173.659636,87,0,0,0,CLEAR,No confirmed supported object in forward zone,,,84,136.8
+4173.715306,88,0,0,0,CLEAR,No confirmed supported object in forward zone,,,85,150.8
+4173.7663,89,0,0,0,CLEAR,No confirmed supported object in forward zone,,,86,145.0
+4173.822205,90,0,0,0,CLEAR,No confirmed supported object in forward zone,,,87,149.2
+4173.882351,91,0,0,0,CLEAR,No confirmed supported object in forward zone,,,88,139.9
+4173.937534,92,0,0,0,CLEAR,No confirmed supported object in forward zone,,,89,144.0
+4173.989549,93,0,0,0,CLEAR,No confirmed supported object in forward zone,,,90,156.5
+4174.045364,94,0,0,0,CLEAR,No confirmed supported object in forward zone,,,91,146.4
+4174.100522,95,0,0,0,CLEAR,No confirmed supported object in forward zone,,,92,144.8
+4174.154507,96,0,0,0,CLEAR,No confirmed supported object in forward zone,,,93,143.9
+4174.214347,97,0,0,0,CLEAR,No confirmed supported object in forward zone,,,94,148.8
+4174.263626,98,0,0,0,CLEAR,No confirmed supported object in forward zone,,,95,157.6
+4174.319333,99,0,0,0,CLEAR,No confirmed supported object in forward zone,,,96,139.1
+4174.375518,100,0,0,0,CLEAR,No confirmed supported object in forward zone,,,97,138.6
+4174.428439,101,0,0,0,CLEAR,No confirmed supported object in forward zone,,,98,134.2
+4174.483407,102,0,0,0,CLEAR,No confirmed supported object in forward zone,,,99,145.7
+4174.537329,103,0,0,0,CLEAR,No confirmed supported object in forward zone,,,100,148.5
+4174.598231,104,0,0,0,CLEAR,No confirmed supported object in forward zone,,,101,140.9
+4174.651738,105,0,0,0,CLEAR,No confirmed supported object in forward zone,,,102,149.6
+4174.707534,106,0,0,0,CLEAR,No confirmed supported object in forward zone,,,103,159.6
+4174.756411,107,0,0,0,CLEAR,No confirmed supported object in forward zone,,,104,188.7
+4174.819292,108,0,0,0,CLEAR,No confirmed supported object in forward zone,,,105,157.7
+4174.86974,109,0,0,0,CLEAR,No confirmed supported object in forward zone,,,106,142.7
+4174.939992,110,0,0,0,CLEAR,No confirmed supported object in forward zone,,,107,133.3
+4174.978401,111,0,0,0,CLEAR,No confirmed supported object in forward zone,,,108,162.1
+4175.034291,112,0,0,0,CLEAR,No confirmed supported object in forward zone,,,109,139.9
+4175.092363,113,0,0,0,CLEAR,No confirmed supported object in forward zone,,,110,139.6
+4175.141779,114,0,0,0,CLEAR,No confirmed supported object in forward zone,,,111,162.0
+4175.20124,115,0,0,0,CLEAR,No confirmed supported object in forward zone,,,112,137.1
+4175.255436,116,0,0,0,CLEAR,No confirmed supported object in forward zone,,,113,137.0
+4175.306508,117,0,0,0,CLEAR,No confirmed supported object in forward zone,,,114,164.5
+4175.362361,118,0,0,0,CLEAR,No confirmed supported object in forward zone,,,115,149.1
+4175.422401,119,0,0,0,CLEAR,No confirmed supported object in forward zone,,,116,135.3
+4175.474647,120,0,0,0,CLEAR,No confirmed supported object in forward zone,,,117,140.2
+4175.52539,121,0,0,0,CLEAR,No confirmed supported object in forward zone,,,118,150.4
+4175.581317,122,0,0,0,CLEAR,No confirmed supported object in forward zone,,,119,148.5
+4175.644406,123,0,0,0,CLEAR,No confirmed supported object in forward zone,,,120,136.6
+4175.694755,124,0,0,0,CLEAR,No confirmed supported object in forward zone,,,121,144.9
+4175.747341,125,0,0,0,CLEAR,No confirmed supported object in forward zone,,,122,154.0
+4175.807409,126,0,0,0,CLEAR,No confirmed supported object in forward zone,,,123,143.5
+4175.864731,127,0,0,0,CLEAR,No confirmed supported object in forward zone,,,124,143.0
+4175.916546,128,0,0,0,CLEAR,No confirmed supported object in forward zone,,,125,144.3
+4175.973424,129,0,0,0,CLEAR,No confirmed supported object in forward zone,,,126,147.3
+4176.02684,130,0,0,0,CLEAR,No confirmed supported object in forward zone,,,127,156.9
+4176.084629,131,0,0,0,CLEAR,No confirmed supported object in forward zone,,,128,146.7
+4176.14187,132,0,0,0,CLEAR,No confirmed supported object in forward zone,,,129,158.9
+4176.192967,133,0,0,0,CLEAR,No confirmed supported object in forward zone,,,130,143.4
+4176.244618,134,0,0,0,CLEAR,No confirmed supported object in forward zone,,,131,156.8
+4176.297609,135,0,0,0,CLEAR,No confirmed supported object in forward zone,,,132,147.9
+4176.352344,136,0,0,0,CLEAR,No confirmed supported object in forward zone,,,133,158.1
+4176.412427,137,0,0,0,CLEAR,No confirmed supported object in forward zone,,,134,140.5
+4176.46161,138,0,0,0,CLEAR,No confirmed supported object in forward zone,,,135,147.1
+4176.517251,139,0,0,0,CLEAR,No confirmed supported object in forward zone,,,136,145.4
+4176.574417,140,0,0,0,CLEAR,No confirmed supported object in forward zone,,,137,143.9
+4176.62742,141,0,0,0,CLEAR,No confirmed supported object in forward zone,,,138,142.4
+4176.683344,142,0,0,0,CLEAR,No confirmed supported object in forward zone,,,139,153.9
+4176.737449,143,0,0,0,CLEAR,No confirmed supported object in forward zone,,,140,156.7
+4176.790404,144,0,0,0,CLEAR,No confirmed supported object in forward zone,,,141,145.5
+4176.849404,145,0,0,0,CLEAR,No confirmed supported object in forward zone,,,142,147.8
+4176.903528,146,0,0,0,CLEAR,No confirmed supported object in forward zone,,,143,143.5
+4176.959486,147,0,0,0,CLEAR,No confirmed supported object in forward zone,,,144,146.8
+4177.01445,148,0,0,0,CLEAR,No confirmed supported object in forward zone,,,145,153.1
+4177.068446,149,0,0,0,CLEAR,No confirmed supported object in forward zone,,,146,153.7
+4177.12244,150,0,0,0,CLEAR,No confirmed supported object in forward zone,,,147,143.9
+4177.181461,151,0,0,0,CLEAR,No confirmed supported object in forward zone,,,148,147.3
+4177.233601,152,0,0,0,CLEAR,No confirmed supported object in forward zone,,,149,148.7
+4177.295508,153,0,0,0,CLEAR,No confirmed supported object in forward zone,,,150,135.8
+4177.346855,154,0,0,0,CLEAR,No confirmed supported object in forward zone,,,151,142.2
+4177.396494,155,0,0,0,CLEAR,No confirmed supported object in forward zone,,,152,162.9
+4177.451251,156,0,0,0,CLEAR,No confirmed supported object in forward zone,,,153,152.9
+4177.51045,157,0,0,0,CLEAR,No confirmed supported object in forward zone,,,154,144.4
+4177.560633,158,0,0,0,CLEAR,No confirmed supported object in forward zone,,,155,147.4
+4177.620322,159,0,0,0,CLEAR,No confirmed supported object in forward zone,,,156,157.4
+4177.672459,160,0,0,0,CLEAR,No confirmed supported object in forward zone,,,157,158.4
+4177.733402,161,0,0,0,CLEAR,No confirmed supported object in forward zone,,,158,142.9
+4177.784719,162,0,0,0,CLEAR,No confirmed supported object in forward zone,,,159,156.2
+4177.839436,163,0,0,0,CLEAR,No confirmed supported object in forward zone,,,160,162.6
+4177.891465,164,0,0,0,CLEAR,No confirmed supported object in forward zone,,,161,142.5
+4177.95202,165,0,0,0,CLEAR,No confirmed supported object in forward zone,,,162,149.3
+4178.002436,166,0,0,0,CLEAR,No confirmed supported object in forward zone,,,163,160.0
+4178.058085,167,0,0,0,CLEAR,No confirmed supported object in forward zone,,,164,154.5
+4178.111254,168,0,0,0,CLEAR,No confirmed supported object in forward zone,,,165,146.2
+4178.171406,169,0,0,0,CLEAR,No confirmed supported object in forward zone,,,166,161.7
+4178.223475,170,0,0,0,CLEAR,No confirmed supported object in forward zone,,,167,159.8
+4178.280192,171,0,0,0,CLEAR,No confirmed supported object in forward zone,,,168,143.7
+4178.333384,172,0,0,0,CLEAR,No confirmed supported object in forward zone,,,169,156.7
+4178.388165,173,0,0,0,CLEAR,No confirmed supported object in forward zone,,,170,147.1
+4178.445436,174,0,0,0,CLEAR,No confirmed supported object in forward zone,,,171,153.3
+4178.500481,175,0,0,0,CLEAR,No confirmed supported object in forward zone,,,172,150.9
+4178.553509,176,0,0,0,CLEAR,No confirmed supported object in forward zone,,,173,149.6
+4178.611427,177,0,0,0,CLEAR,No confirmed supported object in forward zone,,,174,161.3
+4178.669519,178,0,0,0,CLEAR,No confirmed supported object in forward zone,,,175,165.2
+4178.722654,179,0,0,0,CLEAR,No confirmed supported object in forward zone,,,176,148.0
+4178.779541,180,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,177,158.9
+4178.829312,181,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,178,149.0
+4178.883379,182,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,179,149.8
+4178.941549,183,1,1,1,ALERT,Persistent independently-moving track in forward zone,ON,1,180,149.8
+4178.996565,184,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,181,142.3
+4179.050532,185,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,182,144.1
+4179.103506,186,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,183,164.0
+4179.157358,187,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,184,153.4
+4179.214473,188,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,185,160.3
+4179.271476,189,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,186,155.2
+4179.323462,190,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,187,143.5
+4179.375066,191,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,188,165.6
+4179.430883,192,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,189,152.0
+4179.488989,193,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,190,145.5
+4179.545544,194,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,191,160.7
+4179.596428,195,0,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,192,163.8
+4179.652081,196,0,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,193,149.4
+4179.710405,197,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,194,143.9
+4179.763422,198,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,195,151.2
+4179.817514,199,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,196,148.7
+4179.872405,200,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,197,147.7
+4179.931105,201,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,198,156.7
+4179.982526,202,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,199,147.2
+4180.044559,203,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,200,153.4
+4180.09275,204,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,201,151.7
+4180.153243,205,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,202,157.0
+4180.203749,206,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,203,170.6
+4180.2655,207,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,204,149.5
+4180.317659,208,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,205,150.5
+4180.368848,209,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,206,151.0
+4180.426408,210,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,207,151.9
+4180.478548,211,1,1,0,ALERT,Persistent independently-moving track in forward zone,,1,208,150.2
+4180.534606,212,0,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,209,149.6
+4180.5886,213,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,210,151.3
+4180.641614,214,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,211,146.3
+4180.700578,215,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,212,161.4
+4180.750817,216,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,213,159.8
+4180.816612,217,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,214,153.7
+4180.869524,218,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,215,153.3
+4180.926972,219,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,216,142.8
+4180.980374,220,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,217,154.5
+4181.027911,221,0,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,218,162.4
+4181.089697,222,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,OFF,,219,178.1
+4181.147165,223,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,220,173.3
+4181.201503,224,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,221,170.7
+4181.255255,225,1,0,0,COOLDOWN,Recent alert; waiting to rearm,,1,222,176.6
+4181.307942,226,1,0,0,COOLDOWN,Recent alert; waiting to rearm,,1,223,166.9
+4181.364856,227,1,0,0,COOLDOWN,Recent alert; waiting to rearm,,1,224,159.3
+4181.420423,228,0,0,0,CLEAR,No confirmed supported object in forward zone,,,225,173.5
+4181.476392,229,0,0,0,CLEAR,No confirmed supported object in forward zone,,,226,161.2
+4181.527241,230,0,0,0,CLEAR,No confirmed supported object in forward zone,,,227,162.6
+4181.588716,231,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,228,173.3
+4181.638546,232,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,229,176.0
+4181.696168,233,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,230,173.9
+4181.751204,234,0,0,0,CLEAR,No confirmed supported object in forward zone,,,231,160.3
+4181.807599,235,0,0,0,CLEAR,No confirmed supported object in forward zone,,,232,170.8
+4181.862266,236,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,233,181.1
+4181.915263,237,0,0,0,CLEAR,No confirmed supported object in forward zone,,,234,185.3
+4181.971713,238,0,0,0,CLEAR,No confirmed supported object in forward zone,,,235,193.4
+4182.027053,239,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,236,194.1
+4182.082722,240,1,1,1,ALERT,Persistent independently-moving track in forward zone,ON,2,237,198.4
+4182.14959,241,0,1,0,ALERT,Persistent independently-moving track in forward zone,,2,238,189.3
+4182.202432,242,0,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,239,198.0
+4182.261145,243,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,240,183.0
+4182.303501,244,0,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,241,191.2
+4182.361326,245,0,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,242,181.4
+4182.413058,246,0,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,243,190.1
+4182.471979,247,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,244,179.7
+4182.52178,248,1,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,245,181.9
+4182.581566,249,0,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,246,160.5
+4182.629916,250,0,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,247,179.0
+4182.684038,251,0,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,248,176.6
+4182.742311,252,0,1,0,HOLD,Keeping the prior alert briefly; no new verified movement,,,249,156.3
+4182.801813,253,0,0,0,CLEAR,No confirmed supported object in forward zone,OFF,,250,159.3
+4182.849662,254,0,0,0,CLEAR,No confirmed supported object in forward zone,,,251,164.5
+4182.904944,255,0,0,0,CLEAR,No confirmed supported object in forward zone,,,252,157.9
+4182.962994,256,0,0,0,CLEAR,No confirmed supported object in forward zone,,,253,159.4
+4183.014442,257,0,0,0,CLEAR,No confirmed supported object in forward zone,,,254,162.4
+4183.072908,258,0,0,0,CLEAR,No confirmed supported object in forward zone,,,255,152.8
+4183.127265,259,0,0,0,CLEAR,No confirmed supported object in forward zone,,,256,162.4
+4183.179164,260,0,0,0,CLEAR,No confirmed supported object in forward zone,,,257,164.0
+4183.231912,261,0,0,0,CLEAR,No confirmed supported object in forward zone,,,258,168.6
+4183.290032,262,0,0,0,CLEAR,No confirmed supported object in forward zone,,,259,180.3
+4183.345061,263,0,0,0,CLEAR,No confirmed supported object in forward zone,,,260,175.3
+4183.402308,264,0,0,0,CLEAR,No confirmed supported object in forward zone,,,261,165.5
+4183.45778,265,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,262,147.3
+4183.512353,266,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,263,155.5
+4183.56051,267,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,264,165.7
+4183.617823,268,0,0,0,CLEAR,No confirmed supported object in forward zone,,,265,162.7
+4183.675074,269,0,0,0,CLEAR,No confirmed supported object in forward zone,,,266,165.4
+4183.730228,270,0,0,0,CLEAR,No confirmed supported object in forward zone,,,267,173.5
+4183.789284,271,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,268,155.7
+4183.841687,272,0,0,0,CLEAR,No confirmed supported object in forward zone,,,269,164.1
+4183.897424,273,0,0,0,CLEAR,No confirmed supported object in forward zone,,,270,168.4
+4183.952432,274,0,0,0,CLEAR,No confirmed supported object in forward zone,,,271,176.9
+4184.004508,275,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,272,171.5
+4184.061465,276,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,273,176.3
+4184.117358,277,0,0,0,CLEAR,No confirmed supported object in forward zone,,,274,194.5
+4184.169474,278,0,0,0,CLEAR,No confirmed supported object in forward zone,,,275,187.7
+4184.225158,279,0,0,0,CLEAR,No confirmed supported object in forward zone,,,276,174.0
+4184.291777,280,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,277,157.2
+4184.337509,281,0,0,0,CLEAR,No confirmed supported object in forward zone,,,278,175.0
+4184.391982,282,0,0,0,CLEAR,No confirmed supported object in forward zone,,,279,155.1
+4184.443535,283,0,0,0,CLEAR,No confirmed supported object in forward zone,,,280,164.8
+4184.498926,284,0,0,0,CLEAR,No confirmed supported object in forward zone,,,281,155.4
+4184.555834,285,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,282,155.1
+4184.60857,286,0,0,0,CLEAR,No confirmed supported object in forward zone,,,283,161.1
+4184.66081,287,0,0,0,CLEAR,No confirmed supported object in forward zone,,,284,178.1
+4184.72085,288,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,285,170.2
+4184.776329,289,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,286,150.6
+4184.831092,290,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,287,152.5
+4184.884329,291,0,0,0,CLEAR,No confirmed supported object in forward zone,,,288,155.9
+4184.936088,292,0,0,0,CLEAR,No confirmed supported object in forward zone,,,289,176.6
+4184.991905,293,0,0,0,CLEAR,No confirmed supported object in forward zone,,,290,168.0
+4185.051868,294,0,0,0,CLEAR,No confirmed supported object in forward zone,,,291,175.6
+4185.106493,295,0,0,0,CLEAR,No confirmed supported object in forward zone,,,292,170.3
+4185.163108,296,0,0,0,CLEAR,No confirmed supported object in forward zone,,,293,153.4
+4185.217779,297,0,0,0,CLEAR,No confirmed supported object in forward zone,,,294,153.1
+4185.275905,298,0,0,0,CLEAR,No confirmed supported object in forward zone,,,295,158.1
+4185.323869,299,0,0,0,CLEAR,No confirmed supported object in forward zone,,,296,156.3
+4185.382371,300,0,0,0,CLEAR,No confirmed supported object in forward zone,,,297,159.0
+4185.436891,301,0,0,0,CLEAR,No confirmed supported object in forward zone,,,298,165.0
+4185.489961,302,0,0,0,CLEAR,No confirmed supported object in forward zone,,,299,169.5
+4185.545803,303,0,0,0,CLEAR,No confirmed supported object in forward zone,,,300,176.6
+4185.602155,304,0,0,0,CLEAR,No confirmed supported object in forward zone,,,301,191.7
+4185.654839,305,0,0,0,UNVERIFIED,"No fresh synchronized IMU + reliable ego fit, or delayed radar processing",,,0,183.5
+4185.709331,306,0,0,0,UNVERIFIED,"No fresh synchronized IMU + reliable ego fit, or delayed radar processing",,,0,174.4
+4185.76852,307,0,0,0,CLEAR,No confirmed supported object in forward zone,,,1,144.0
+4185.833069,308,0,0,0,CLEAR,No confirmed supported object in forward zone,,,2,159.0
+4185.877792,309,0,0,0,CLEAR,No confirmed supported object in forward zone,,,3,164.1
+4185.928231,310,0,0,0,CLEAR,No confirmed supported object in forward zone,,,4,153.8
+4185.983996,311,0,0,0,CLEAR,No confirmed supported object in forward zone,,,5,178.7
+4186.042938,312,0,0,0,CLEAR,No confirmed supported object in forward zone,,,6,175.5
+4186.098179,313,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,7,159.2
+4186.155849,314,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,8,159.7
+4186.206139,315,0,0,0,CLEAR,No confirmed supported object in forward zone,,,9,158.2
+4186.262938,316,0,0,0,CLEAR,No confirmed supported object in forward zone,,,10,159.1
+4186.315924,317,0,0,0,CLEAR,No confirmed supported object in forward zone,,,11,166.1
+4186.371934,318,0,0,0,CLEAR,No confirmed supported object in forward zone,,,12,163.5
+4186.430019,319,0,0,0,CLEAR,No confirmed supported object in forward zone,,,13,155.8
+4186.483076,320,0,0,0,CLEAR,No confirmed supported object in forward zone,,,14,155.0
+4186.538055,321,0,0,0,CLEAR,No confirmed supported object in forward zone,,,15,160.0
+4186.591017,322,0,0,0,CLEAR,No confirmed supported object in forward zone,,,16,161.1
+4186.645013,323,0,0,0,CLEAR,No confirmed supported object in forward zone,,,17,151.3
+4186.701014,324,0,0,0,CLEAR,No confirmed supported object in forward zone,,,18,172.7
+4186.756048,325,0,0,0,CLEAR,No confirmed supported object in forward zone,,,19,182.9
+4186.811048,326,0,0,0,CLEAR,No confirmed supported object in forward zone,,,20,184.9
+4186.86931,327,0,0,0,CLEAR,No confirmed supported object in forward zone,,,21,174.1
+4186.932321,328,0,0,0,CLEAR,No confirmed supported object in forward zone,,,22,175.6
+4186.976229,329,0,0,0,CLEAR,No confirmed supported object in forward zone,,,23,177.6
+4187.037292,330,0,0,0,CLEAR,No confirmed supported object in forward zone,,,24,172.1
+4187.092712,331,0,0,0,CLEAR,No confirmed supported object in forward zone,,,25,168.5
+4187.140033,332,0,0,0,CLEAR,No confirmed supported object in forward zone,,,26,178.8
+4187.203634,333,0,0,0,CLEAR,No confirmed supported object in forward zone,,,27,159.1
+4187.255414,334,0,0,0,CLEAR,No confirmed supported object in forward zone,,,28,171.8
+4187.312275,335,0,0,0,CLEAR,No confirmed supported object in forward zone,,,29,163.3
+4187.364856,336,0,0,0,CLEAR,No confirmed supported object in forward zone,,,30,159.4
+4187.421586,337,0,0,0,CLEAR,No confirmed supported object in forward zone,,,31,155.8
+4187.475929,338,0,0,0,CLEAR,No confirmed supported object in forward zone,,,32,155.8
+4187.531592,339,0,0,0,CLEAR,No confirmed supported object in forward zone,,,33,159.0
+4187.584488,340,0,0,0,CLEAR,No confirmed supported object in forward zone,,,34,156.0
+4187.640693,341,0,0,0,CLEAR,No confirmed supported object in forward zone,,,35,156.4
+4187.693576,342,0,0,0,CLEAR,No confirmed supported object in forward zone,,,36,150.0
+4187.748482,343,0,0,0,CLEAR,No confirmed supported object in forward zone,,,37,156.2
+4187.803627,344,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,38,162.7
+4187.851785,345,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,39,165.7
+4187.915106,346,0,0,0,CLEAR,No confirmed supported object in forward zone,,,40,157.6
+4187.970465,347,0,0,0,CLEAR,No confirmed supported object in forward zone,,,41,174.3
+4188.023489,348,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,42,161.3
+4188.079557,349,0,0,0,CLEAR,No confirmed supported object in forward zone,,,43,173.4
+4188.13536,350,0,0,0,CLEAR,No confirmed supported object in forward zone,,,44,175.1
+4188.188478,351,0,0,0,CLEAR,No confirmed supported object in forward zone,,,45,174.5
+4188.239905,352,0,0,0,CLEAR,No confirmed supported object in forward zone,,,46,186.5
+4188.299743,353,0,0,0,CLEAR,No confirmed supported object in forward zone,,,47,173.0
+4188.357051,354,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,48,163.1
+4188.41084,355,1,0,0,OBJECT_ONLY,Confirmed cluster; independent motion not sufficiently verified,,,49,157.8
+4188.460355,356,0,0,0,CLEAR,No confirmed supported object in forward zone,,,50,157.8
+4188.519034,357,0,0,0,CLEAR,No confirmed supported object in forward zone,,,51,160.8
+4188.573441,358,0,0,0,CLEAR,No confirmed supported object in forward zone,,,52,146.4
+4188.629565,359,0,0,0,CLEAR,No confirmed supported object in forward zone,,,53,161.6
+4188.6837,360,0,0,0,CLEAR,No confirmed supported object in forward zone,,,54,161.8
+4188.741585,361,0,0,0,CLEAR,No confirmed supported object in forward zone,,,55,181.5
+4188.796437,362,0,0,0,CLEAR,No confirmed supported object in forward zone,,,56,216.7
+4188.849448,363,0,0,0,CLEAR,No confirmed supported object in forward zone,,,57,221.0
+4188.908768,364,0,0,0,CLEAR,No confirmed supported object in forward zone,,,58,205.1
+4189.005147,365,0,0,0,CLEAR,No confirmed supported object in forward zone,,,59,163.9
+4189.022784,366,0,0,0,CLEAR,No confirmed supported object in forward zone,,,60,183.6
+4189.073444,367,0,0,0,CLEAR,No confirmed supported object in forward zone,,,61,173.9
+4189.127611,368,0,0,0,CLEAR,No confirmed supported object in forward zone,,,62,164.3
+4189.17854,369,0,0,0,CLEAR,No confirmed supported object in forward zone,,,63,176.9
+4189.233086,370,0,0,0,CLEAR,No confirmed supported object in forward zone,,,64,161.4
+4189.285729,371,0,0,0,CLEAR,No confirmed supported object in forward zone,,,65,157.0
+4189.340709,372,0,0,0,CLEAR,No confirmed supported object in forward zone,,,66,151.5
+4189.388986,373,0,0,0,CLEAR,No confirmed supported object in forward zone,,,67,153.6
+4189.432299,374,0,0,0,CLEAR,No confirmed supported object in forward zone,,,68,161.4
+4189.484546,375,0,0,0,CLEAR,No confirmed supported object in forward zone,,,69,158.1
+4189.540779,376,0,0,0,CLEAR,No confirmed supported object in forward zone,,,70,177.2
+4189.593814,377,0,0,0,UNVERIFIED,"No fresh synchronized IMU + reliable ego fit, or delayed radar processing",,,0,168.5
+4189.645816,378,0,0,0,UNVERIFIED,"No fresh synchronized IMU + reliable ego fit, or delayed radar processing",,,0,155.6
+4189.716395,379,0,0,0,UNVERIFIED,"No fresh synchronized IMU + reliable ego fit, or delayed radar processing",,,0,175.2
+4189.76241,380,0,0,0,UNVERIFIED,"No fresh synchronized IMU + reliable ego fit, or delayed radar processing",,,0,173.0
+4189.810809,381,0,0,0,UNVERIFIED,"No fresh synchronized IMU + reliable ego fit, or delayed radar processing",,,0,163.8
+4189.892528,382,0,0,0,UNVERIFIED,"No fresh synchronized IMU + reliable ego fit, or delayed radar processing",,,0,94.3
+4189.935607,383,0,0,0,CLEAR,No confirmed supported object in forward zone,,,1,163.9
+4189.975176,384,0,0,0,CLEAR,No confirmed supported object in forward zone,,,2,162.3
+4190.031263,385,0,0,0,CLEAR,No confirmed supported object in forward zone,,,3,165.1
+4190.099941,386,0,0,0,CLEAR,No confirmed supported object in forward zone,,,4,145.4
+4190.150066,387,0,0,0,CLEAR,No confirmed supported object in forward zone,,,5,152.6
+4190.47417,387,0,0,0,STALE,Radar frames stopped or processing stalled,,,0,0.0
