@@ -63,7 +63,7 @@ def imu_worker(output: Path | None, shared: SharedState, stop: threading.Event, 
         # Pi gets the I2C rate from /boot/firmware/config.txt
         i2c = busio.I2C(board.SCL, board.SDA)
         sensor = BNO08X_I2C(i2c)
-        report_interval_us = int(1_000_000 / rate_hz)
+        report_interval_us = int(1_000_000 / rate_hz)  # sensor wants microseconds
         for feature in (BNO_REPORT_ROTATION_VECTOR,
                         BNO_REPORT_GYROSCOPE,
                         BNO_REPORT_ACCELEROMETER):
@@ -150,7 +150,7 @@ def radar_worker(args, output: Path | None, shared: SharedState, stop: threading
                 if stop.is_set():
                     break
                 if output is not None:
-                    raw.write(packet)
+                    raw.write(packet)  # keep the packet even if decoding fails
                 try:
                     fnum, nreport, ntlv, has_cloud, points = decode_frame(packet)
                 except ValueError as exc:
@@ -159,7 +159,7 @@ def radar_worker(args, output: Path | None, shared: SharedState, stop: threading
                     if bad <= 5:
                         print('Bad packet:', repr(exc), flush=True)
                     continue
-                mono = time.monotonic_ns()
+                mono = time.monotonic_ns()  # same clock as the IMU samples
                 stamp = utc_now() if output is not None else ''
                 valid += 1
                 pts_total += len(points)

@@ -6,7 +6,7 @@ from scipy.spatial.transform import Rotation as R
 
 R_IMU_FROM_RADAR = np.diag([-1.0, -1.0, 1.0])  # our IMU is turned 180° around z
 LEVER_ARM_M = np.zeros(3)  # antenna offset in IMU axes
-TIME_OFFSET_S = 0.0
+TIME_OFFSET_S = 0.0  # shift radar times onto the IMU clock
 G = 9.81  # m/s²
 CLUTTER_REMOVAL_ON = True  # keep this in sync with clutterRemoval in the cfg
 DOPPLER_VMAX = None  # set to enable Doppler wrapping
@@ -14,22 +14,22 @@ SNR_COL = "auto"
 
 ZUPT_GYRO = 0.05  # rad/s
 ZUPT_ACC = 0.25  # m/s² after removing gravity
-STILL_MIN_S = 0.3
+STILL_MIN_S = 0.3  # ignore shorter pauses
 STILL_OVERRIDE_SPEED = 0.15
 STILL_OVERRIDE_AGREE = 0.25
 STILL_OVERRIDE_MIN_INL = 8
 STILL_OVERRIDE_PASSES = 6
 
-SIGMA_D = 0.04  # m/s
+SIGMA_D = 0.04  # Doppler noise floor in m/s
 FIT_MIN_PTS = 6
-RANSAC_THR = 0.11  # m/s
+RANSAC_THR = 0.11  # how far an inlier can be from the fit, in m/s
 RANSAC_MIN_ITERS = 20
 RANSAC_MAX_ITERS = 200
 RANSAC_CONF = 0.999
 RANSAC_MIN_INLIER = 0.5
 PRIOR_SIGMA_H = 2.0
 PRIOR_SIGMA_V = 0.15
-POOL_MIN_PTS = 15
+POOL_MIN_PTS = 15  # borrow nearby points below this count
 POOL_NEIGHBORS = 1
 POOL_MAX_DT_S = 0.25
 GUIDE_SIGMA = 0.3
@@ -45,7 +45,7 @@ ACCEL_SIGMA_S = 0.1
 SMOOTH_SIGMA_S = 0.1
 VEL_RW_RADAR = 1.0
 VEL_RW_FUSED = 0.2
-MAX_GAP_S = 0.5
+MAX_GAP_S = 0.5  # need a velocity fit within this many seconds
 STILL_ANCHORS = False
 STILL_SIGMA = 0.02
 SMOOTH_CAUSAL = False

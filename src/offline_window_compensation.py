@@ -66,7 +66,7 @@ class OfflineWindowCompensator:
         self.window_frames = int(window_frames)
         self.R_ir = Rotation.from_matrix(self.C.R_IMU_FROM_RADAR)
         self.cached = bool(cached)
-        self._fit_cache = {}
+        self._fit_cache = {}  # reuse fits as the window slides
 
     def compensate(self, frames, imu_samples):
         """Return the target frame, corrected points, and fit stats."""
@@ -75,7 +75,7 @@ class OfflineWindowCompensator:
         if len(frames) < self.window_frames:
             return None
         frames = frames[-self.window_frames:]
-        target_i = len(frames) - 1 - self.lookahead_frames
+        target_i = len(frames) - 1 - self.lookahead_frames  # leave newer frames for the fit
         t_target, fnum_target, pts_target = frames[target_i]
         imu = build_imu_data(imu_samples, C)
         if imu is None:
@@ -146,6 +146,7 @@ class OfflineWindowCompensator:
             return self._invalid(frames[target_i], 'none', 'target frame not processed')
         dc = C.wrap_doppler(target['d'] + target['U_n'] @ target['v'])
         dc_by_index = dict(zip(df.iloc[target['idx']]['original_index'].to_numpy(int), dc))
+        # put the corrected values back in raw point order
         comp = [[round(float(p[0]), 3), round(float(p[1]), 3),
                  round(float(dc_by_index[i]), 3),
                  int(abs(float(dc_by_index[i])) < C.STATIC_MIN)]

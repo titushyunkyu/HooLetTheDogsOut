@@ -15,7 +15,7 @@ class AlertSettings:
     max_range_m: float = 8.0
     min_forward_m: float = 0.0
     max_abs_lateral_m: float = 8.0
-    min_pooled_points: int = 6
+    min_pooled_points: int = 6  # total points across the frames in the cluster
     min_current_points: int = 6
     min_supporting_frames: int = 3
     min_track_hits: int = 4
@@ -26,7 +26,7 @@ class AlertSettings:
     min_consecutive_good_frames: int = 3
     # too many movers at once usually means our motion fit is off
     max_simultaneous_moving_tracks: int = 4
-    clear_hold_s: float = 0.60
+    clear_hold_s: float = 0.60  # keep the alert on through a brief miss
     retrigger_cooldown_s: float = 1.50
     same_track_retrigger_s: float = 5.0
     stale_timeout_s: float = 0.30
@@ -48,7 +48,7 @@ class AlertDecisionEngine:
         self.last_t = None
         self.last_frame = None
         self.good_streak = 0
-        self.votes = {}
+        self.votes = {}  # recent vote times by track ID
         self.approach_votes = {}
         self.active = False
         self.last_on_t = float('-inf')

@@ -16,11 +16,11 @@ R_IMU_FROM_RADAR = np.diag([-1., -1., 1.])
 
 @dataclass
 class TrackerSettings:
-    eps_m: float = 0.42
+    eps_m: float = 0.42  # DBSCAN neighbor radius
     min_points: int = 5
     min_distinct_frames: int = 2
     min_current_cluster_points: int = 3
-    min_fresh_points_for_object: int = 7
+    min_fresh_points_for_object: int = 7  # a frame with this many points counts as strong
     min_strong_observations: int = 3
     support_window_s: float = 0.40
     min_trajectory_points: int = 7
@@ -30,14 +30,14 @@ class TrackerSettings:
     min_trajectory_speed_m_s: float = 0.75
     min_trajectory_displacement_m: float = 0.30
     max_trajectory_residual_m: float = 0.12
-    history_s: float = 0.17
+    history_s: float = 0.17  # how long we pool points for clustering
     min_range_m: float = 0.45
     max_range_m: float = 8.0
     min_forward_m: float = 0.10
     max_lateral_m: float = 5.0
     max_z_abs_m: float = 3.5  # relative to the radar
-    gate_m: float = 0.80
-    lost_timeout_s: float = 0.80
+    gate_m: float = 0.80  # usual match radius around the prediction
+    lost_timeout_s: float = 0.80  # drop the ID after this long without a match
     confirm_hits: int = 5
     min_confirm_age_s: float = 0.16
     moving_speed_m_s: float = 0.55
@@ -51,7 +51,7 @@ class TrackerSettings:
     max_active_tracks: int = 16
     duplicate_distance_m: float = 0.30
     short_quality_gap_s: float = 0.35
-    max_radial_mad_m_s: float = 0.25
+    max_radial_mad_m_s: float = 0.25  # how spread out the Doppler values can be
     min_radial_consensus: float = 0.75
     birth_min_current_points: int = 7
     birth_min_supported_frames: int = 3
@@ -171,11 +171,11 @@ def clusters_dbscan(points: np.ndarray, eps: float, min_samples: int) -> list[np
 class Track:
     def __init__(self, tid, z, t, candidate):
         self.id = tid
-        self.x = np.zeros(6)
+        self.x = np.zeros(6)  # xyz position, then xyz velocity
         self.x[:3] = z
-        self.P = np.diag([0.15, 0.15, 0.15, 2., 2., 2.])
+        self.P = np.diag([0.15, 0.15, 0.15, 2., 2., 2.])  # position and velocity uncertainty
         self.first_t = self.last_t = t
-        self.t = t
+        self.t = t  # state time, last_t is the last match
         self.hits = 1
         self.good_hits = int(candidate['good'])
         self.obs = deque(maxlen=35)  # time, position, quality, signed Doppler, current points
@@ -188,7 +188,7 @@ class Track:
         self.confirmed = False
         self.missed_updates = 0
         self.last_association = 'birth'
-        self.last_pooled_t = t
+        self.last_pooled_t = t  # guided recovery doesn't reset this clock
         self.guided_streak = 0
 
     def predict(self, t):
@@ -197,7 +197,7 @@ class Track:
             return
         F = np.eye(6)
         F[:3, 3:] = np.eye(3) * dt
-        q = 4.0
+        q = 4.0  # acceleration variance
         Q = np.zeros((6, 6))
         Q[:3, :3] = np.eye(3) * dt**4 / 4 * q
         Q[:3, 3:] = np.eye(3) * dt**3 / 2 * q
@@ -211,7 +211,7 @@ class Track:
         z = candidate['pos']
         H = np.zeros((3, 6)); H[:3, :3] = np.eye(3)
         R = np.eye(3) * (0.12**2 + min(candidate['spread'], 1.0)**2 / 3)
-        innov = z - H @ self.x
+        innov = z - H @ self.x  # measured position minus prediction
         S = H @ self.P @ H.T + R
         K = self.P @ H.T @ np.linalg.inv(S)
         self.x = self.x + K @ innov
@@ -284,7 +284,7 @@ class Track:
         measurement_var = 0.12**2 + min(candidate['spread'], 1.0)**2 / 3
         S = self.P[:3, :3] + np.eye(3) * measurement_var
         try:
-            md2 = float(delta @ np.linalg.solve(S, delta))
+            md2 = float(delta @ np.linalg.solve(S, delta))  # squared Mahalanobis distance
         except np.linalg.LinAlgError:
             return 1e6
         max_md2 = (16.0 if self.confirmed and age_since_match <=
@@ -412,7 +412,7 @@ class WorldObjectTracker:
         self.tracks: list[Track] = []
         self.next_id = 1
         self.history = deque()  # time, frame, world XYZ, corrected Doppler
-        self.pos_world = np.zeros(3)
+        self.pos_world = np.zeros(3)  # radar position in world axes
         self.last_t = None
         self.last_pose_ok = False
         self.frames = 0
@@ -452,7 +452,7 @@ class WorldObjectTracker:
             if q.shape == (4,) and np.isfinite(q).all() and abs(np.linalg.norm(q)-1.0) <= 0.1:
                 rot = Rotation.from_quat(q) * Rotation.from_matrix(R_IMU_FROM_RADAR)
                 if self.yaw_align is None:
-                    bore = rot.apply([0.0, 1.0, 0.0])
+                    bore = rot.apply([0.0, 1.0, 0.0])  # where the radar points at startup
                     angle = np.pi/2 - np.arctan2(bore[1], bore[0])
                     self.yaw_align = Rotation.from_euler('z', angle)
                 rot = self.yaw_align * rot
@@ -504,7 +504,7 @@ class WorldObjectTracker:
                     y_m=round(float(center[1]), 3),
                     count=len(cluster),
                     point_indices=original_indices[cluster].tolist()))
-            u = xyz / r[:, None] if len(xyz) else xyz
+            u = xyz / r[:, None] if len(xyz) else xyz  # unit rays from the radar
             if rot is not None:
                 uw = rot.apply(u)
                 xyz = rot.apply(xyz) + self.pos_world
@@ -529,7 +529,7 @@ class WorldObjectTracker:
             tr.missed_updates += 1
         candidates = []
         if quality and self.history:
-            P = np.vstack([a[2] for a in self.history])
+            P = np.vstack([a[2] for a in self.history])  # world points from the last few frames
             D = np.concatenate([a[3] for a in self.history])
             frame_ids = np.concatenate([np.full(len(a[2]), a[1], dtype=int) for a in self.history])
             point_ids = np.concatenate([a[4] for a in self.history])
@@ -563,7 +563,7 @@ class WorldObjectTracker:
                     (n_seeds >= cfg.hybrid_min_mover_points and
                      seed_fraction >= cfg.hybrid_min_mover_fraction and
                      motion_frame_count >= cfg.hybrid_min_mover_frames))
-                dc = D[ids][current_mask][current_seed_flags]
+                dc = D[ids][current_mask][current_seed_flags]  # Doppler from this frame's seeds
                 dc = dc[np.isfinite(dc)]
                 radial = float(np.median(dc)) if len(dc) else float('nan')
                 if len(dc) >= 2:
@@ -635,7 +635,7 @@ class WorldObjectTracker:
                         matches_pooled += 1
         # for unmatched IDs, look near the prediction for leftover points
         guided_attempts = guided_matches = guided_rejections = 0
-        claimed = set()
+        claimed = set()  # raw point IDs already used by a track
         if (quality and cfg.reacquire_confirmed_tracks and
                 cfg.kalman_guided_recovery and len(xyz)):
             for tr in self.tracks:

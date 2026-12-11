@@ -68,16 +68,16 @@ class TrackingLiveDoppler(original.LiveDoppler):
         self.cluster_input = cluster_input
         self.comp_lookahead_frames = int(comp_lookahead_frames)
         self.comp_window_frames = int(comp_window_frames)
-        self._delayed_frames = deque(maxlen=self.comp_window_frames)
+        self._delayed_frames = deque(maxlen=self.comp_window_frames)  # window for the radar fit
         self._offline_compensator = None
-        self._imu_full_history = deque(maxlen=450)
+        self._imu_full_history = deque(maxlen=450)  # pose, gyro, and acceleration for the fit
         self.mover_threshold_m_s = mover_threshold_m_s
         self.comp_log = self.comp_file = self.comp_status_log = self.comp_status_file = None
         self.tracker = WorldObjectTracker(tracker_settings, assume_stationary=assume_stationary)
         self.alert = AlertDecisionEngine(alert_settings)
         self.alert_lock = threading.Lock()
         self.on_alert_event = on_alert_event
-        self.imu_history = deque(maxlen=100)
+        self.imu_history = deque(maxlen=100)  # just the poses for tracking
         self.imu_lock = threading.Lock()
         self.track_file = self.alert_file = self.events_file = None
         self.track_log = self.alert_log = self.events_log = None
@@ -109,7 +109,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
                         return Slerp([a[0], b[0]], r)([t]).as_quat()[0]
                     except ValueError:
                         pass
-        nearest = min(recent, key=lambda item: abs(item[0]-t))
+        nearest = min(recent, key=lambda item: abs(item[0]-t))  # fallback if we can't interpolate
         if abs(nearest[0]-t) <= 0.12:
             return nearest[1]
         return None
@@ -200,7 +200,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
             latest = self.entries[-1] if self.entries else None
         if latest is None:
             return row
-        src, v = latest['src'], latest['v']
+        src, v = latest['src'], latest['v']  # how we got the fit, and the radar's velocity
         pose_time = t + (float(self.C.TIME_OFFSET_S)
                          if self.C is not None and self.compensation_mode != 'causal'
                          else 0.0)
@@ -209,11 +209,11 @@ class TrackingLiveDoppler(original.LiveDoppler):
             quat = [0.,0.,0.,1.]
         threshold = (self.mover_threshold_m_s if self.mover_threshold_m_s is not None
                      else float(getattr(self.C, 'MOVER_MIN_SPEED', 0.5)))
-        same_frame = latest.get('frame_num', fnum) == fnum
+        same_frame = latest.get('frame_num', fnum) == fnum  # don't pair a fit with the wrong points
         entry = latest if same_frame else None
         allowed = ('radar', 'still', 'interp') if self.compensation_mode in ('offline-window','cached-lag') \
                   else ('radar', 'still')
-        sigma = float(latest.get('sigma_max_m_s', 0.))
+        sigma = float(latest.get('sigma_max_m_s', 0.))  # uncertainty on the worst axis
         if self.compensation_mode in ('offline-window','cached-lag') and (not math.isfinite(sigma) or sigma > 0.50):
             allowed = ()
         movers = extract_movers(pts, entry, threshold_m_s=threshold,
@@ -287,7 +287,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
         tracks['displayed_object_count'] = len({p['track_id'] for p in tracks['object_points']})
         self.shared.update(object_tracking=tracks)
         now = time.monotonic() if self.clock is None else self.clock()
-        lag = max(0.0, now - t)
+        lag = max(0.0, now - t)  # age of the radar frame when we make the alert decision
         with self.alert_lock:
             d = self.alert.update(t, fnum, tracks,
                                   imu_pose_available=quat is not None,
