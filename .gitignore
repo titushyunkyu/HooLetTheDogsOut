@@ -1,18 +1,23 @@
-# Local Python virtual environments
+# Local environments, caches, and editor files
 .venv/
+.venv-*/
 venv/
 env/
-
-# Python cache
 __pycache__/
-*.pyc
-
-# Local environment variables
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .env
-
-# Machine-specific VS Code settings
-.vscode/settings.json
-
-# OS files
+.vscode/
 .DS_Store
 Thumbs.db
+
+# Local captures and generated replay files. Shared recordings are tracked.
+/sessions/
+/replays/
+
+# Local archives and older generated analysis outputs
+*.zip
+/test_compensate/results/
+/test_compensate/points_moving.csv

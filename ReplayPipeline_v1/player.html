@@ -1,0 +1,926 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Radar pipeline replay</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --page: #f5f6f8;
+      --surface: #ffffff;
+      --ink: #202630;
+      --muted: #495667;
+      --line: #ccd3dc;
+      --grid: #dce2e9;
+      --axis: #727e8b;
+      --focus: #1758aa;
+      --hover: #edf0f4;
+      --negative: #205d9e;
+      --positive: #a63b31;
+      --neutral: #687584;
+      --seed: #95500d;
+      --weak: #795d13;
+      --confirmed: #216449;
+      --tentative: #5054a0;
+      --identity-colors: #216449, #205d9e, #854586, #99512b, #5554a0, #197479;
+      font: 100%/1.45 system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page: #12151a;
+        --surface: #1a1f26;
+        --ink: #edf0f5;
+        --muted: #b7c1ce;
+        --line: #424d5a;
+        --grid: #303a46;
+        --axis: #8a97a7;
+        --focus: #8ab9fb;
+        --hover: #292f38;
+        --negative: #83b9f5;
+        --positive: #fa9a8d;
+        --neutral: #b0bac9;
+        --seed: #f7b77a;
+        --weak: #f3cd77;
+        --confirmed: #7cd5af;
+        --tentative: #b4b2ff;
+        --identity-colors: #7cd5af, #83b9f5, #e6aae9, #ffc59e, #b4b2ff, #82d4db;
+      }
+    }
+    @media (forced-colors: active) {
+      :root {
+        --surface: Canvas;
+        --ink: CanvasText;
+        --muted: CanvasText;
+        --grid: GrayText;
+        --axis: CanvasText;
+        --focus: Highlight;
+        --negative: CanvasText;
+        --positive: CanvasText;
+        --neutral: CanvasText;
+        --seed: CanvasText;
+        --weak: CanvasText;
+        --confirmed: CanvasText;
+        --tentative: CanvasText;
+        --identity-colors: CanvasText;
+      }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--page); color: var(--ink); }
+    main { max-width: 96rem; margin: auto; padding: 1.5rem clamp(.75rem, 3vw, 2rem) 2rem; }
+    h1, h2, p, figure, dl, dd { margin: 0; }
+    h1 { font-size: 1.625rem; line-height: 1.22; letter-spacing: -.02em; }
+    h2 { font-size: 1rem; line-height: 1.35; }
+    p, dt, figcaption, .status, label { font-size: .875rem; color: var(--muted); }
+    header p { margin-block-start: .35rem; overflow-wrap: anywhere; }
+    :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+    button, select, input { font: inherit; color: inherit; }
+    button, select, input[type="number"] {
+      min-height: 2.75rem;
+      padding: .35rem .65rem;
+      border: 1px solid var(--line);
+      border-radius: .25rem;
+      background: var(--surface);
+      font-size: .875rem;
+    }
+    button { font-weight: 600; cursor: pointer; }
+    button:hover:enabled, select:hover:enabled { background: var(--hover); }
+    button:disabled, button[aria-disabled="true"], input:disabled, select:disabled {
+      opacity: .58;
+      cursor: default;
+    }
+    .primary { border-color: var(--focus); color: var(--focus); min-width: 4.5rem; }
+    .capture-info, .frame-metrics, .diagnostic-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    .capture-info, .frame-metrics {
+      background: var(--surface);
+      border-block: 1px solid var(--line);
+    }
+    .capture-info { margin-block: 1.1rem 0; }
+    .frame-metrics { margin-block-end: .875rem; }
+    .capture-info > div, .frame-metrics > div { padding: .55rem .7rem; min-width: 0; }
+    .capture-info > div + div, .frame-metrics > div + div { border-inline-start: 1px solid var(--line); }
+    dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .capture-info dd, .frame-metrics dd { font-size: .9375rem; font-weight: 600; }
+    .panel { min-width: 0; border: 1px solid var(--line); border-radius: .375rem; background: var(--surface); }
+    .playback, .detail { padding: .8rem .9rem; }
+    .playback { margin-block: .875rem; }
+    .control-row, .control-group, .timeline, .inspector-head, .picker {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .5rem;
+    }
+    .control-row, .inspector-head { justify-content: space-between; }
+    .control-group { min-width: 0; }
+    .checkbox {
+      display: inline-flex;
+      gap: .4rem;
+      align-items: center;
+      min-height: 2.75rem;
+      cursor: pointer;
+    }
+    .checkbox input { width: 1rem; height: 1rem; accent-color: var(--focus); }
+    .timeline { margin-block-start: .5rem; gap: .3rem .75rem; }
+    .timeline input { flex: 1 1 13rem; min-width: 0; height: 2.75rem; margin: 0; accent-color: var(--focus); }
+    #frame-readout { font-variant-numeric: tabular-nums; font-size: .875rem; font-weight: 600; }
+    #feedback, #replay-error { margin-block-start: .4rem; }
+    #replay-error, .event { color: var(--positive); }
+    .trusted { color: var(--confirmed); }
+    .untrusted { color: var(--seed); }
+    .plots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .875rem; }
+    .plot-heading {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: .2rem .6rem;
+      padding: .65rem .75rem;
+      border-block-end: 1px solid var(--grid);
+    }
+    .plot-count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .875rem; }
+    canvas { width: 100%; height: clamp(12rem, 16vw, 16rem); display: block; }
+    canvas[data-inspectable="true"] { cursor: crosshair; }
+    figcaption { padding: .55rem .75rem .65rem; border-block-start: 1px solid var(--grid); }
+    .raw-key { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
+    .raw-key::before { content: ""; width: .625rem; height: .625rem; background: currentColor; border-radius: 50%; }
+    .negative { color: var(--negative); }
+    .negative::before { border-radius: 0; clip-path: polygon(0 12%, 100% 12%, 50% 100%); }
+    .positive { color: var(--positive); }
+    .positive::before { border-radius: 0; clip-path: polygon(50% 0, 100% 88%, 0 88%); }
+    .comp-key { color: var(--seed); }
+    .comp-key::before { border-radius: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+    .below-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .875rem; margin-block-start: .875rem; }
+    .point-inspector { margin-block-start: .875rem; }
+    .point-inspector p, .diagnosis p { margin-block-start: .3rem; }
+    .picker input { width: 5rem; font-variant-numeric: tabular-nums; }
+    .point-values { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .point-values, .diagnostic-grid { gap: .55rem .75rem; margin-block-start: .65rem; }
+    .point-values { border-block-start: 1px solid var(--grid); padding-block-start: .65rem; }
+    .diagnostic-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .point-values dd, .diagnostic-grid dd { font-size: .9375rem; font-weight: 600; }
+    .table-scroll { overflow-x: auto; margin-block-start: .35rem; }
+    table { border-collapse: collapse; width: 100%; font-size: .875rem; font-variant-numeric: tabular-nums; }
+    th, td { padding: .45rem .3rem; border-block-end: 1px solid var(--grid); text-align: start; }
+    thead th { color: var(--muted); white-space: nowrap; font-weight: 600; }
+    footer { margin-block-start: .875rem; }
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    @media (max-width: 68rem) {
+      .plots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .below-plots { grid-template-columns: 1fr; }
+      canvas { height: clamp(12rem, 22vw, 16rem); }
+      .capture-info, .frame-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .capture-info > div:nth-child(3n+1), .frame-metrics > div:nth-child(3n+1) { border-inline-start: 0; }
+      .capture-info > div:nth-child(n+4), .frame-metrics > div:nth-child(n+4) { border-block-start: 1px solid var(--line); }
+    }
+    @media (max-width: 43rem) {
+      .plots { grid-template-columns: 1fr; }
+      canvas { height: clamp(12rem, 52vw, 17rem); }
+      .point-values, .diagnostic-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .frame-navigation { width: 100%; gap: .35rem; }
+      .frame-navigation button { flex: 1; min-width: 2.75rem; padding-inline: .3rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Radar pipeline replay</h1>
+      <p id="recording">Recorded radar and IMU frames</p>
+    </header>
+    <p id="replay-error" role="status" hidden></p>
+    <dl class="capture-info" aria-label="Recording settings">
+      <div><dt>Compensation</dt><dd id="mode">–</dd></div>
+      <div><dt>Clustering</dt><dd id="cluster-input">–</dd></div>
+      <div><dt>Configuration</dt><dd id="configuration">–</dd></div>
+      <div><dt>Seed threshold</dt><dd id="threshold">–</dd></div>
+      <div><dt>Minimum range</dt><dd id="min-range">–</dd></div>
+      <div><dt>Frames processed</dt><dd id="processed">–</dd></div>
+    </dl>
+    <section class="panel playback" aria-label="Replay controls">
+      <div class="control-row">
+        <div class="control-group frame-navigation" role="group" aria-label="Frame navigation">
+          <button id="first" type="button" data-replay-control disabled>First</button>
+          <button id="prev" type="button" aria-label="Previous frame" data-replay-control disabled>Prev</button>
+          <button id="play" class="primary" type="button" data-replay-control disabled>Play</button>
+          <button id="next" type="button" data-replay-control disabled>Next</button>
+          <button id="last" type="button" data-replay-control disabled>Last</button>
+        </div>
+        <div class="control-group">
+          <label for="speed">Speed</label>
+          <select id="speed" data-replay-control disabled>
+            <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
+          </select>
+          <button id="dropout" type="button" data-replay-control disabled>Next dropout</button>
+          <label class="checkbox"><input type="checkbox" id="ghost" data-replay-control disabled>Show predictions</label>
+        </div>
+      </div>
+      <div class="timeline">
+        <label for="slider">Frame</label>
+        <input id="slider" type="range" min="0" max="0" step="1" value="0" data-replay-control disabled>
+        <span id="frame-readout">–</span>
+      </div>
+      <p class="status">Use Space to play or pause and the arrow keys to step when focus is outside the controls.</p>
+      <p class="status" id="feedback" role="status" hidden></p>
+      <span id="announcement" class="visually-hidden" role="status"></span>
+    </section>
+
+    <dl class="frame-metrics" aria-label="Current frame metrics">
+      <div><dt>Ego estimate</dt><dd id="ego-status">–</dd></div>
+      <div><dt>Ego speed</dt><dd id="ego-speed">–</dd></div>
+      <div><dt>Ego uncertainty</dt><dd id="ego-sigma">–</dd></div>
+      <div><dt>Motion seeds</dt><dd id="seed-count">–</dd></div>
+      <div><dt>Unmatched tracks</dt><dd id="unmatched">–</dd></div>
+      <div><dt>Software alert</dt><dd id="alert-event">–</dd></div>
+    </dl>
+
+    <p id="chart-axes" class="visually-hidden">Top view in radar coordinates. The horizontal axis is lateral X and the vertical axis is forward Y, both in meters.</p>
+    <section class="plots" aria-label="Processing stages">
+      <figure class="panel">
+        <div class="plot-heading"><h2 id="raw-title">Raw radar</h2><span class="plot-count" id="mraw">–</span></div>
+        <canvas id="raw" role="img" aria-labelledby="raw-title" aria-describedby="chart-axes raw-key mraw"></canvas>
+        <figcaption id="raw-key">
+          Radial Doppler: <span class="raw-key negative">negative</span>,
+          <span class="raw-key">zero</span>, <span class="raw-key positive">positive</span>. Size scales up to 3 m/s.
+        </figcaption>
+      </figure>
+      <figure class="panel">
+        <div class="plot-heading"><h2 id="comp-title">Ego compensation</h2><span class="plot-count" id="mcomp">–</span></div>
+        <canvas id="comp" role="img" aria-labelledby="comp-title" aria-describedby="chart-axes comp-key mcomp"></canvas>
+        <figcaption id="comp-key"><span class="raw-key comp-key">Motion seeds</span> and gray returns in the same radar coordinates.</figcaption>
+      </figure>
+      <figure class="panel">
+        <div class="plot-heading"><h2 id="dbscan-title">DBSCAN clusters</h2><span class="plot-count" id="mdbscan">–</span></div>
+        <canvas id="dbscan" role="img" aria-labelledby="dbscan-title" aria-describedby="chart-axes dbscan-key mdbscan"></canvas>
+        <figcaption id="dbscan-key">C labels mark current groups. Dashed P rings mark pooled candidates at their current-point medians.</figcaption>
+      </figure>
+      <figure class="panel">
+        <div class="plot-heading"><h2 id="assign-title">Assignment and recovery</h2><span class="plot-count" id="massign">–</span></div>
+        <canvas id="assign" role="img" aria-labelledby="assign-title" aria-describedby="chart-axes assign-key massign"></canvas>
+        <figcaption id="assign-key">Links run from prediction to updated center. R, K and T mark cluster, Kalman and tentative recovery.</figcaption>
+      </figure>
+      <figure class="panel">
+        <div class="plot-heading"><h2 id="kalman-title">Kalman tracking</h2><span class="plot-count" id="mkalman">–</span></div>
+        <canvas id="kalman" role="img" aria-labelledby="kalman-title" aria-describedby="chart-axes kalman-key mkalman"></canvas>
+        <figcaption id="kalman-key">Dashed rings mark predictions. Trails use the current radar pose.</figcaption>
+      </figure>
+      <figure class="panel">
+        <div class="plot-heading"><h2 id="final-title">Final tracked objects</h2><span class="plot-count" id="mfinal">–</span></div>
+        <canvas id="final" role="img" aria-labelledby="final-title" aria-describedby="chart-axes final-key mfinal"></canvas>
+        <figcaption id="final-key"><span id="alert-corridor">Alert zone at radar height.</span></figcaption>
+      </figure>
+    </section>
+
+    <section class="panel detail point-inspector" aria-labelledby="inspector-title">
+      <div class="inspector-head">
+        <div><h2 id="inspector-title">Point inspector</h2><p>Select a point on Raw radar or Ego compensation, or enter its number.</p></div>
+        <form class="picker" id="point-picker">
+          <label for="point-number">Point</label>
+          <input id="point-number" type="number" min="1" step="1" inputmode="numeric" required aria-describedby="point-count" disabled>
+          <span id="point-count" class="status">of –</span>
+          <button id="inspect" type="submit" disabled>Inspect</button>
+        </form>
+      </div>
+      <dl class="point-values" aria-label="Selected point measurements">
+        <div><dt>X (m)</dt><dd id="point-x">–</dd></div>
+        <div><dt>Y (m)</dt><dd id="point-y">–</dd></div>
+        <div><dt>Z (m)</dt><dd id="point-z">–</dd></div>
+        <div><dt>Raw Doppler (m/s)</dt><dd id="point-raw">–</dd></div>
+        <div><dt>Corrected Doppler (m/s)</dt><dd id="point-comp">–</dd></div>
+        <div><dt>SNR (TI units)</dt><dd id="point-snr">–</dd></div>
+      </dl>
+    </section>
+
+    <div class="below-plots">
+      <section class="panel detail diagnosis" aria-labelledby="diagnosis-title">
+        <h2 id="diagnosis-title">Frame diagnosis</h2>
+        <p id="diagnosis">Select a frame to see its processing details.</p>
+        <dl class="diagnostic-grid" id="diagnostics"></dl>
+      </section>
+      <section class="panel detail" aria-labelledby="tracks-title">
+        <h2 id="tracks-title">Kalman track states</h2>
+        <div class="table-scroll" role="region" aria-labelledby="tracks-title" tabindex="0">
+          <table aria-label="Track estimates in radar coordinates">
+            <thead><tr><th scope="col">ID</th><th scope="col">Status</th><th scope="col">Association</th>
+              <th scope="col">X (m)</th><th scope="col">Y (m)</th>
+              <th scope="col">Measurement age (s)</th><th scope="col">Points</th></tr></thead>
+            <tbody id="trackrows"><tr><td colspan="7">No frame selected</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+    <footer><p>Replay recomputes tracking and software alert events from recorded data. It does not measure physical alert latency or verify target identity.</p></footer>
+    <noscript><p>Enable JavaScript to replay the recording.</p></noscript>
+  </main>
+
+  <script id="replay-data" type="application/json"><!--REPLAY_DATA--></script>
+  <script>
+  (() => {
+    'use strict';
+
+    const get = id => document.getElementById(id);
+    const formatCount = new Intl.NumberFormat();
+    const count = value => formatCount.format(value);
+    const quantity = (value, label) => count(value) + ' ' + label + (value === 1 ? '' : 's');
+    const fixed = (value, digits = 2) => Number.isFinite(value) ? value.toFixed(digits) : '–';
+    const units = (value, unit, digits) => Number.isFinite(value) ? fixed(value, digits) + ' ' + unit : '–';
+    const signed = value => (value > 0 ? '+' : '') + fixed(value);
+    const humanize = value => String(value ?? 'unknown').replaceAll('_', ' ');
+    const associationNames = {
+      pooled: 'Pooled match', reacquired: 'Cluster recovery', kalman_guided: 'Kalman recovery',
+      tentative_guided: 'Tentative recovery', prediction: 'Prediction', birth: 'New track'
+    };
+    const recoveryLabels = {reacquired: ' R', kalman_guided: ' K', tentative_guided: ' T'};
+    const stageIds = ['raw', 'comp', 'dbscan', 'assign', 'kalman', 'final'];
+    const plot = Object.fromEntries(stageIds.map(id => [id, {canvas: get(id), marks: []}]));
+
+    let data;
+    try {
+      data = JSON.parse(get('replay-data').textContent);
+      if (!Array.isArray(data.frames) || !data.frames.length) throw new Error('Empty recording');
+    } catch {
+      const error = get('replay-error');
+      error.textContent = 'No replay frames are available. Open a replay exported by replay_pipeline.py.';
+      error.hidden = false;
+      return;
+    }
+
+    const frames = data.frames;
+    const meta = data.meta ?? {};
+    const slider = get('slider');
+    const play = get('play');
+    const speedControl = get('speed');
+    const pointInput = get('point-number');
+    const announcement = get('announcement');
+    const dropoutFrames = frames.flatMap((frame, index) =>
+      index > 0 && !frame.final.length && frames[index - 1].final.length ? [index] : []);
+    let frameIndex = 0;
+    let selectedPoint = null;
+    let showPredictions = false;
+    let playbackSpeed = meta.playback_speed ?? 1;
+    if (!Array.from(speedControl.options).some(option => Number(option.value) === playbackSpeed)) {
+      speedControl.add(new Option(playbackSpeed + '×', playbackSpeed));
+    }
+    speedControl.value = playbackSpeed;
+    let playing = false;
+    let anchorWall = 0;
+    let anchorTime = 0;
+    let playbackRequest = 0;
+    let redrawRequest = 0;
+    let palette;
+
+    function text(id, value) {
+      const element = get(id);
+      if (element.textContent !== value) element.textContent = value;
+    }
+
+    function readPalette() {
+      const css = getComputedStyle(document.documentElement);
+      const color = name => css.getPropertyValue('--' + name).trim();
+      const colors = ['surface', 'ink', 'muted', 'grid', 'axis', 'negative', 'positive',
+        'neutral', 'seed', 'weak', 'confirmed', 'tentative'];
+      palette = Object.fromEntries(colors.map(name => [name, color(name)]));
+      palette.identities = color('identity-colors').split(',').map(value => value.trim());
+    }
+
+    function identity(id) {
+      return palette.identities[id % palette.identities.length];
+    }
+
+    function canvasChart(canvas) {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const scale = Math.min((width - 55) / 20, (height - 58) / 10);
+      if (scale <= 0) return null;
+      const ratio = window.devicePixelRatio || 1;
+      const pixelWidth = Math.round(width * ratio);
+      const pixelHeight = Math.round(height * ratio);
+      if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+      if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
+      const left = 37 + (width - 55 - 20 * scale) / 2;
+      const top = 23 + (height - 58 - 10 * scale) / 2;
+      const x = value => left + (value + 10) * scale;
+      const y = value => top + (10 - value) * scale;
+
+      ctx.fillStyle = palette.surface;
+      ctx.fillRect(0, 0, width, height);
+      ctx.strokeStyle = palette.grid;
+      ctx.lineWidth = 1;
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = palette.muted;
+      ctx.beginPath();
+      const tickStep = scale < 14 ? 4 : 2;
+      for (let value = -10; value <= 10; value += 2) {
+        ctx.moveTo(x(value), y(10));
+        ctx.lineTo(x(value), y(0));
+        if (value % tickStep === 0 || Math.abs(value) === 10) {
+          ctx.fillText(String(value), x(value), y(0) + 12);
+        }
+      }
+      ctx.textAlign = 'right';
+      for (let value = 0; value <= 10; value += 2) {
+        ctx.moveTo(x(-10), y(value));
+        ctx.lineTo(x(10), y(value));
+        ctx.fillText(String(value), x(-10) - 7, y(value));
+      }
+      ctx.stroke();
+      ctx.strokeStyle = palette.axis;
+      ctx.strokeRect(x(-10), y(10), 20 * scale, 10 * scale);
+      ctx.textAlign = 'left';
+      ctx.fillText('Forward Y (m)', x(-10), y(10) - 12);
+      ctx.textAlign = 'center';
+      ctx.fillText('Lateral X (m)', x(0), y(0) + 26);
+      ctx.fillStyle = palette.ink;
+      ctx.fillRect(x(0) - 2, y(0) - 2, 4, 4);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x(-10) - 4, y(10) - 4, 20 * scale + 8, 10 * scale + 8);
+      ctx.clip();
+      return {ctx, x, y};
+    }
+
+    function positionValid(point) {
+      return point && Number.isFinite(point[0]) && Number.isFinite(point[1]);
+    }
+
+    function insidePlot(point) {
+      return positionValid(point) && point[0] >= -10 && point[0] <= 10 && point[1] >= 0 && point[1] <= 10;
+    }
+
+    function marker(chart, point, color, size = 3, shape = 'dot', opacity = 1) {
+      if (!insidePlot(point)) return;
+      const {ctx, x, y} = chart;
+      const px = x(point[0]);
+      const py = y(point[1]);
+      ctx.globalAlpha = opacity;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      if (shape === 'dot') {
+        ctx.arc(px, py, size, 0, 2 * Math.PI);
+      } else if (shape === 'diamond') {
+        ctx.moveTo(px, py - size);
+        ctx.lineTo(px + size, py);
+        ctx.lineTo(px, py + size);
+        ctx.lineTo(px - size, py);
+        ctx.closePath();
+      } else {
+        const delta = shape === 'down' ? size : -size;
+        ctx.moveTo(px, py + delta);
+        ctx.lineTo(px + size, py - delta * .65);
+        ctx.lineTo(px - size, py - delta * .65);
+        ctx.closePath();
+      }
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      return {x: px, y: py};
+    }
+
+    function trace(chart, points, color, {dash = [], width = 1.5} = {}) {
+      if (points.length < 2 || !points.every(positionValid)) return;
+      const {ctx, x, y} = chart;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      ctx.moveTo(x(points[0][0]), y(points[0][1]));
+      for (const [a, b] of points.slice(1)) ctx.lineTo(x(a), y(b));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    function ring(chart, point, color, label = '', {radius = 7, dashed = false, labelBelow = false} = {}) {
+      if (!insidePlot(point)) return;
+      const {ctx, x, y} = chart;
+      const px = x(point[0]);
+      const py = y(point[1]);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash(dashed ? [4, 3] : []);
+      ctx.beginPath();
+      ctx.arc(px, py, radius, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (!label) return;
+
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.textAlign = point[0] > 4 ? 'right' : 'left';
+      const labelX = px + (point[0] > 4 ? -1 : 1) * (radius + 3);
+      const placeBelow = point[1] > 9 || (labelBelow && point[1] > 1);
+      const labelY = py + (placeBelow ? 11 : -5);
+      ctx.strokeStyle = palette.surface;
+      ctx.lineWidth = 3;
+      ctx.strokeText(label, labelX, labelY);
+      ctx.fillStyle = color;
+      ctx.fillText(label, labelX, labelY);
+    }
+
+    function groupPoints(chart, raw, indices, color, shape = 'dot') {
+      for (const index of indices) marker(chart, raw[index], color, 3, shape);
+    }
+
+    function backdrop(chart, points) {
+      for (const point of points) marker(chart, point, palette.neutral, 1.7, 'dot', .42);
+    }
+
+    function drawRaw(chart, frame) {
+      frame.raw.forEach((point, index) => {
+        const doppler = point[2];
+        const sign = Number.isFinite(doppler) ? Math.sign(doppler) : 0;
+        const color = sign < 0 ? palette.negative : sign > 0 ? palette.positive : palette.neutral;
+        const size = 2.5 + (Number.isFinite(doppler) ? Math.min(Math.abs(doppler), 3) : 0);
+        const mark = marker(chart, point, color, size, sign < 0 ? 'down' : sign > 0 ? 'up' : 'dot');
+        if (mark) plot.raw.marks.push({...mark, index});
+      });
+    }
+
+    function drawCompensation(chart, frame) {
+      const compensated = new Map(frame.comp.map(entry => [entry[0], entry]));
+      frame.raw.forEach((point, index) => {
+        const record = compensated.get(index);
+        const isSeed = Boolean(record?.[2]);
+        const mark = marker(chart, point, isSeed ? palette.seed : palette.neutral,
+          isSeed ? 3.6 : 2.4, isSeed ? 'diamond' : 'dot', record ? 1 : .4);
+        if (mark) plot.comp.marks.push({...mark, index});
+      });
+    }
+
+    function drawClusters(chart, frame) {
+      backdrop(chart, frame.raw);
+      frame.clusters.forEach((cluster, index) => {
+        const color = identity(index);
+        groupPoints(chart, frame.raw, cluster.members, color);
+        ring(chart, cluster.center, color, 'C' + (index + 1));
+      });
+      frame.candidates.forEach((candidate, index) => {
+        ring(chart, candidate.center, palette.weak, 'P' + (index + 1),
+          {radius: 10, dashed: true, labelBelow: true});
+      });
+    }
+
+    function drawAssignments(chart, frame) {
+      backdrop(chart, frame.raw);
+      const assigned = new Set(frame.assignments.flatMap(match => match.members));
+      for (const candidate of frame.candidates) {
+        if (candidate.members.some(index => assigned.has(index))) continue;
+        groupPoints(chart, frame.raw, candidate.members, palette.weak);
+        ring(chart, candidate.center, palette.weak, candidate.recovery ? 'R?' : '?', {dashed: true});
+      }
+      for (const match of frame.assignments) {
+        const color = identity(match.track);
+        groupPoints(chart, frame.raw, match.members, color);
+        trace(chart, [match.from, match.to], color, {dash: match.method === 'pooled' ? [] : [4, 3]});
+        ring(chart, match.to, color, '#' + match.track + (recoveryLabels[match.method] ?? ''));
+      }
+    }
+
+    function drawTracking(chart, frame) {
+      backdrop(chart, frame.raw);
+      for (const track of frame.tracks) {
+        const color = track.confirmed ? identity(track.id) : palette.tentative;
+        trace(chart, track.trail, color, {width: 1});
+        ring(chart, track.pred, palette.neutral, '', {radius: 9, dashed: true});
+        trace(chart, [track.pred, track.xy], color, {dash: track.fresh ? [] : [4, 3]});
+        ring(chart, track.xy, color, '#' + track.id, {dashed: !track.fresh});
+      }
+    }
+
+    /* ALERT_ZONE_GUIDES */
+
+    function drawFinal(chart, frame) {
+      drawAlertZone(chart, meta.alert_zone, palette);
+      for (const track of frame.tentative ?? []) {
+        groupPoints(chart, frame.raw, track.members, palette.tentative);
+        ring(chart, track.xy, palette.tentative, '#' + track.id + ' tentative');
+      }
+      for (const track of frame.final) {
+        const moving = track.status === 'moving';
+        const weak = track.display === 'fresh_weak';
+        const color = moving ? palette.seed : weak ? palette.weak : palette.confirmed;
+        const qualifier = moving ? ' moving' : weak ? ' weak' : '';
+        groupPoints(chart, frame.raw, track.members, color, moving ? 'diamond' : 'dot');
+        ring(chart, track.xy, color, '#' + track.id + qualifier, {radius: 8});
+      }
+      if (showPredictions) {
+        for (const track of frame.tracks) {
+          if (track.display === 'predicted_only') {
+            ring(chart, track.xy, palette.neutral, '#' + track.id + ' predicted', {dashed: true});
+          }
+        }
+      }
+    }
+
+    const drawers = {raw: drawRaw, comp: drawCompensation, dbscan: drawClusters,
+      assign: drawAssignments, kalman: drawTracking, final: drawFinal};
+
+    function renderChart(id) {
+      const view = plot[id];
+      const chart = canvasChart(view.canvas);
+      if (!chart) return;
+      view.marks = [];
+      const frame = frames[frameIndex];
+      drawers[id](chart, frame);
+      if (id === 'raw' || id === 'comp') {
+        view.canvas.dataset.inspectable = String(view.marks.length > 0);
+        if (selectedPoint !== null) {
+          ring(chart, frame.raw[selectedPoint], palette.ink, '', {radius: 8});
+        }
+      }
+      chart.ctx.restore();
+    }
+
+    function renderCharts() {
+      stageIds.forEach(renderChart);
+    }
+
+    function scheduleCharts() {
+      if (redrawRequest) return;
+      redrawRequest = requestAnimationFrame(() => {
+        redrawRequest = 0;
+        renderCharts();
+      });
+    }
+
+    function assess(frame) {
+      const counts = frame.counts;
+      if (!frame.trusted) {
+        return 'Ego compensation is untrusted (' + humanize(frame.quality) + ')' +
+          (frame.reason ? ': ' + frame.reason : '') + '. New motion-supported updates are blocked.';
+      }
+      if (counts.confirmed) return 'Confirmed tracks with current-frame returns: ' + count(counts.confirmed) + '.';
+      if (counts.tentative) return 'Tentative tracks with current-frame returns: ' + count(counts.tentative) + '.';
+      if (counts.candidates && counts.kalman) return 'Pooled candidates and tracks are present. Check gated pairs and unmatched tracks below.';
+      if (counts.candidates) return 'Pooled candidates are present. Track creation depends on their support and motion evidence.';
+      if (counts.dbscan) return 'Current-frame clusters are present. No candidate passed the pooled history checks.';
+      if (counts.moving) return 'Motion seeds are present. No spatial cluster met the DBSCAN criteria.';
+      if (counts.comp) return 'Compensated points are present. None passed the motion-seed threshold.';
+      return 'No usable compensated points in this frame.';
+    }
+
+    function renderDiagnosis(frame) {
+      text('diagnosis', assess(frame));
+      const diag = frame.diag;
+      const values = {
+        'Compensated points': frame.counts.comp,
+        'Pooled candidates': frame.counts.candidates,
+        'Pooled matches': diag.pooled_matches,
+        'Cluster recovery': diag.recovery_matches,
+        'Kalman recovery': diag.guided_matches,
+        'Tentative recovery': diag.tentative_guided_matches,
+        'Gated pairs': diag.gated_pairs,
+        'Unmatched tracks': diag.unmatched_existing_tracks,
+        'Fresh moving tracks': frame.final.filter(track => track.status === 'moving').length
+      };
+      const fragment = document.createDocumentFragment();
+      for (const [label, value] of Object.entries(values)) {
+        const pair = document.createElement('div');
+        const term = document.createElement('dt');
+        const description = document.createElement('dd');
+        term.textContent = label;
+        description.textContent = count(value ?? 0);
+        pair.append(term, description);
+        fragment.append(pair);
+      }
+      get('diagnostics').replaceChildren(fragment);
+    }
+
+    function renderTracks(frame) {
+      const rows = document.createDocumentFragment();
+      for (const track of frame.tracks) {
+        const row = document.createElement('tr');
+        const heading = document.createElement('th');
+        heading.scope = 'row';
+        heading.textContent = String(track.id);
+        row.append(heading);
+        const values = [humanize(track.status), associationNames[track.method] ?? humanize(track.method),
+          fixed(track.xy[0]), fixed(track.xy[1]), fixed(track.meas_age), count(track.members.length)];
+        for (const value of values) {
+          const cell = document.createElement('td');
+          cell.textContent = value;
+          row.append(cell);
+        }
+        rows.append(row);
+      }
+      if (!frame.tracks.length) {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 7;
+        cell.textContent = 'No Kalman tracks in this frame';
+        row.append(cell);
+        rows.append(row);
+      }
+      get('trackrows').replaceChildren(rows);
+    }
+
+    function renderInspector(frame) {
+      const point = frame.raw[selectedPoint];
+      const compensation = point && frame.comp.find(entry => entry[0] === selectedPoint);
+      const values = {
+        x: fixed(point?.[0]), y: fixed(point?.[1]), z: fixed(point?.[4]),
+        raw: signed(point?.[2]), comp: signed(compensation?.[1]), snr: fixed(point?.[3])
+      };
+      for (const [name, value] of Object.entries(values)) text('point-' + name, value);
+    }
+
+    function frameLabel() {
+      const frame = frames[frameIndex];
+      return count(frameIndex + 1) + ' of ' + count(frames.length) + ' · Radar #' +
+        frame.fn + ' · ' + units(frame.t, 's');
+    }
+
+    function renderFrame() {
+      const frame = frames[frameIndex];
+      const counts = frame.counts;
+      slider.value = frameIndex;
+      slider.setAttribute('aria-valuetext', frameLabel());
+      text('frame-readout', frameLabel());
+      const atStart = frameIndex === 0;
+      const atEnd = frameIndex === frames.length - 1;
+      for (const id of ['first', 'prev']) get(id).setAttribute('aria-disabled', String(atStart));
+      for (const id of ['next', 'last']) get(id).setAttribute('aria-disabled', String(atEnd));
+      text('ego-status', (frame.trusted ? 'Trusted' : 'Untrusted') + ' · ' + humanize(frame.quality));
+      get('ego-status').className = frame.trusted ? 'trusted' : 'untrusted';
+      text('ego-speed', units(frame.ego_speed, 'm/s'));
+      text('ego-sigma', units(frame.sigma, 'm/s'));
+      text('seed-count', count(counts.moving) + ' of ' + count(counts.comp));
+      text('unmatched', count(frame.diag.unmatched_existing_tracks ?? 0));
+      text('alert-event', frame.alert ? 'Trigger event' : 'No trigger');
+      get('alert-event').classList.toggle('event', frame.alert);
+      text('mraw', quantity(counts.raw, 'point'));
+      text('mcomp', count(counts.comp) + ' corrected');
+      text('mdbscan', quantity(counts.dbscan, 'group'));
+      text('massign', counts.matches === 1 ? '1 match' : count(counts.matches) + ' matches');
+      text('mkalman', quantity(counts.kalman, 'track'));
+      text('mfinal', count(counts.confirmed) + ' confirmed · ' + count(counts.tentative ?? 0) + ' tentative');
+      text('point-count', 'of ' + count(frame.raw.length));
+      pointInput.disabled = get('inspect').disabled = !frame.raw.length;
+      pointInput.max = frame.raw.length;
+      renderInspector(frame);
+      renderDiagnosis(frame);
+      renderTracks(frame);
+      renderCharts();
+    }
+
+    function clearSelection() {
+      if (selectedPoint !== null) pointInput.value = '';
+      selectedPoint = null;
+    }
+
+    function seek(index, announce = true) {
+      const next = Math.max(0, Math.min(frames.length - 1, index));
+      if (next !== frameIndex) {
+        frameIndex = next;
+        clearSelection();
+        renderFrame();
+      }
+      if (announce) {
+        get('feedback').hidden = true;
+        announcement.textContent = 'Frame ' + frameLabel();
+        if (playing) setAnchor();
+      }
+    }
+
+    function setAnchor(now = performance.now()) {
+      anchorWall = now;
+      anchorTime = frames[frameIndex].t;
+    }
+
+    function setPlaying(next) {
+      cancelAnimationFrame(playbackRequest);
+      playing = next;
+      text('play', playing ? 'Pause' : 'Play');
+      if (!playing) return;
+      if (frameIndex === frames.length - 1) seek(0, false);
+      setAnchor();
+      playbackRequest = requestAnimationFrame(tick);
+    }
+
+    function tick(now) {
+      if (!playing) return;
+      const target = anchorTime + (now - anchorWall) * playbackSpeed / 1000;
+      let next = frameIndex;
+      while (next + 1 < frames.length && frames[next + 1].t <= target) next += 1;
+      seek(next, false);
+      if (frameIndex < frames.length - 1) playbackRequest = requestAnimationFrame(tick);
+      else setPlaying(false);
+    }
+
+    function inspect(index) {
+      const frame = frames[frameIndex];
+      if (!Number.isInteger(index) || !frame.raw[index]) return;
+      setPlaying(false);
+      selectedPoint = index;
+      pointInput.value = index + 1;
+      renderInspector(frame);
+      renderChart('raw');
+      renderChart('comp');
+      announcement.textContent = 'Point ' + (index + 1) + ' on radar frame ' + frame.fn +
+        '. Raw Doppler ' + get('point-raw').textContent + '. Corrected Doppler ' + get('point-comp').textContent + '.';
+    }
+
+    for (const id of ['raw', 'comp']) {
+      const view = plot[id];
+      view.canvas.addEventListener('click', event => {
+        const bounds = view.canvas.getBoundingClientRect();
+        const x = event.clientX - bounds.left;
+        const y = event.clientY - bounds.top;
+        let nearest = null;
+        let smallest = (event.pointerType === 'touch' ? 22 : 12) ** 2;
+        for (const mark of view.marks) {
+          const distance = (mark.x - x) ** 2 + (mark.y - y) ** 2;
+          if (distance <= smallest) {
+            smallest = distance;
+            nearest = mark.index;
+          }
+        }
+        inspect(nearest);
+      });
+    }
+
+    function togglePlayback() {
+      if (frames.length < 2) return;
+      setPlaying(!playing);
+      announcement.textContent = playing ? 'Playing replay.' : 'Replay paused. Frame ' + frameLabel();
+    }
+
+    get('point-picker').addEventListener('submit', event => {
+      event.preventDefault();
+      inspect(pointInput.valueAsNumber - 1);
+    });
+    play.addEventListener('click', togglePlayback);
+    get('first').addEventListener('click', () => seek(0));
+    get('prev').addEventListener('click', () => seek(frameIndex - 1));
+    get('next').addEventListener('click', () => seek(frameIndex + 1));
+    get('last').addEventListener('click', () => seek(frames.length - 1));
+    slider.addEventListener('input', () => seek(slider.valueAsNumber));
+    speedControl.addEventListener('change', event => {
+      playbackSpeed = Number(event.target.value);
+      if (playing) setAnchor();
+    });
+    get('ghost').addEventListener('change', event => {
+      showPredictions = event.target.checked;
+      renderChart('final');
+    });
+    get('dropout').addEventListener('click', () => {
+      const next = dropoutFrames.find(index => index > frameIndex);
+      if (next !== undefined) {
+        seek(next);
+        return;
+      }
+      const feedback = get('feedback');
+      feedback.hidden = false;
+      feedback.textContent = 'No later frame loses all fresh confirmed tracks.';
+    });
+    document.addEventListener('keydown', event => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+          event.target.closest('button, input, select, textarea, a, [contenteditable], [tabindex="0"]')) return;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        seek(frameIndex + (event.key === 'ArrowLeft' ? -1 : 1));
+      } else if (event.code === 'Space') {
+        event.preventDefault();
+        if (!event.repeat) togglePlayback();
+      }
+    });
+
+    text('recording', meta.recording ?? 'Radar recording');
+    text('mode', humanize(meta.mode));
+    text('cluster-input', humanize(meta.cluster_input));
+    text('configuration', meta.config_id == null ? 'Baseline' : 'Sweep #' + meta.config_id);
+    text('threshold', units(meta.threshold, 'm/s'));
+    text('min-range', units(meta.min_range, 'm', 1));
+    if (meta.alert_zone) text('alert-corridor', alertZoneCaption(meta.alert_zone));
+    text('processed', count(frames.length) + (Number.isFinite(meta.source_frames) ? ' of ' + count(meta.source_frames) : ''));
+    document.querySelectorAll('[data-replay-control]').forEach(element => { element.disabled = false; });
+    play.disabled = speedControl.disabled = slider.disabled = frames.length < 2;
+    slider.max = frames.length - 1;
+    readPalette();
+    for (const query of ['(prefers-color-scheme: dark)', '(forced-colors: active)']) {
+      matchMedia(query).addEventListener('change', () => {
+        readPalette();
+        scheduleCharts();
+      });
+    }
+    const observer = new ResizeObserver(scheduleCharts);
+    for (const view of Object.values(plot)) observer.observe(view.canvas);
+    window.addEventListener('resize', scheduleCharts);
+    renderFrame();
+  })();
+  </script>
+</body>
+</html>

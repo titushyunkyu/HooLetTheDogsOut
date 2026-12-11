@@ -1,7 +1,0 @@
-SESSION: /home/pi/HooLetTheDogsOut/campaign_data/C19R01_10292026
-DASHBOARD: http://127.0.0.1:5000 or http://<PI-IP>:5000
-Stop with Ctrl+C, or wait for capture duration.
-IMU WORKER FAILED: OSError(121, 'Remote I/O error')
-RADAR WORKER FAILED: TimeoutError("No 'Done' from radar after: sensorStop\nReply: ")
-Session directory: /home/pi/HooLetTheDogsOut/campaign_data/C19R01_10292026
-Open points.csv, frames.csv, imu.csv (if enabled), frames.bin.

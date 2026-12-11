@@ -1,54 +1,59 @@
-# AWR6843AOPEVM: Config 01 vs 04 A/B test
+# HooLetTheDogsOut
 
-Copy `run_ab_tests.ps1` and `compare_ab_tests.py` to your `C:\capstone\HooLetTheDogsOut` repository folder. Keep the existing files:
+This University of Virginia ECE capstone prototype uses a TI AWR6843AOPEVM radar, Raspberry Pi 5, and BNO085 IMU to track independently moving objects ahead of a dog walker. It compensates for the walker’s motion, clusters radar returns, and tracks objects with a Kalman filter. The dashboard shows when the software would issue a warning.
 
-- `.venv\Scripts\python.exe` (your local virtual environment)
-- `dog_radar_point_logger_v2.py`
-- `configs\01_AOP_range40.cfg`
-- `configs\04_AOP_range40_tx3dB_cfar4p5.cfg`
+## Set up Python
 
-## Recording
+Run commands from the repository root with Python 3.11 or newer. For offline replay on macOS or Linux:
 
-Close TI Visualizer/UniFlash. Plug radar into COM4 (Enhanced CLI) and COM5 (Standard Data), or specify your ports. Set up 7 m and 8 m marks **from the radar**, in a long room with as little reflective clutter as practical.
-
-Run in PowerShell in the repository:
-
-```powershell
-.\run_ab_tests.ps1 -CliPort COM4 -DataPort COM5 -Repetitions 2 -DurationSeconds 30
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
-If script execution is blocked:
+On Windows, use `py -3.11 -m venv .venv` and `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`. Use that same Python executable for the replay commands below.
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\run_ab_tests.ps1
+On Raspberry Pi OS, install with `.venv/bin/python -m pip install -r requirements-tracking.txt` and follow the [Pi and sensor setup guide](README_IMU.md).
+
+## Live tracking
+
+Run this command on the Pi. Replace the example serial device paths with the Enhanced CLI and Standard Data ports listed by `.venv/bin/python -m serial.tools.list_ports -v`.
+
+```bash
+.venv/bin/python pi_radar_imu_tracking.py \
+  --cli /dev/ttyUSB0 --data /dev/ttyUSB1 \
+  --cfg config04_AOP_8m.cfg --duration 0 --imu --imu-hz 25 \
+  --compensation-mode cached-lag --cluster-input hybrid \
+  --mover-threshold 0.35 --min-object-range-m 3.5
 ```
 
-For a quick initial target-only A/B comparison:
+| View | URL on the same network |
+| --- | --- |
+| Live dashboard | `http://<PI-IP>:5000/` |
+| Live pipeline diagnostics | `http://<PI-IP>:5000/debug` |
 
-```powershell
-.\run_ab_tests.ps1 -Scenarios people_7to8m -Repetitions 1
+Add `--record --out sessions/new_capture` to save the raw input and tracking logs. Use a fresh output directory for each capture. Add `--no-dashboard` to run headless. Stop with Ctrl+C.
+
+## Offline replay
+
+Both views can use the same saved tracking session. No radar, Pi, or internet connection is required.
+
+```bash
+.venv/bin/python replay.py --session detect_bico_1 --view live
+.venv/bin/python replay.py --session detect_bico_1 --view pipeline
 ```
 
-For a larger test, use three repeats. The script alternates order 01→04, then 04→01, to minimize sequence effects. Before **every trial**, press board reset and ENTER. The script saves a full logger session and a `trial_info.json` in a uniquely named directory under `sessions\ab_tests`. It also writes a `.log` in that directory's parent.
+The live dashboard starts playback automatically. The six-stage pipeline player starts paused. Use Space to play or pause and the arrow keys to step through frames. Each command opens a self-contained HTML file under `replays/` that you can reopen directly. The `detect_sandy_1` recording is another example for both views.
 
-Three conditions:
+Play a campaign run in the six-stage pipeline with its case and repetition numbers:
 
-1. `empty` — stationary radar, no moving people/animals.
-2. `people_7to8m` — stationary radar, two people walk between approximately 7 m and 8 m; same paths/speed for both configs.
-3. `moving_radar_empty` — no moving people, gently hand-translate/rotate a **securely mounted** radar toward static background to mimic leash motion. Keep equipment and USB cable secure. This shows **false motion due to ego-motion**, but will not measure IMU compensation yet.
-
-Optional: add a fourth test later with `people_7to8m` and radar hand motion together once IMU logging is working. Do not confuse moving-radar detections with genuine object velocity.
-
-## Analyze
-
-```powershell
-.\.venv\Scripts\python.exe .\compare_ab_tests.py --root .\sessions\ab_tests
+```bash
+.venv/bin/python ReplayPipeline_v1/replay_pipeline.py --case 42 --run 1 --open
 ```
 
-The comparison uses every valid frame including empty ones, checks target range 6.5–8.5 m and +/-50 degree boresight angle, and reports the percentage of frames with candidate points and Doppler magnitude >=0.3 m/s. It creates `ab_per_trial.csv` and `ab_summary.csv` in `sessions\ab_tests`. Try different thresholds, e.g. `--min-doppler 0.15` or `--azimuth-deg 65` if appropriate to actual test geometry.
+Use `--list` to find available runs. The [campaign plan](campaign_data/plan.json) describes the scenarios, and the [manifest](campaign_data/test_manifest.csv) maps cases and repetitions to recording folders.
 
-**These are not detection accuracy percentages.** Range-only and motion proxies can be caused by walls, multipath or movement of the radar itself. A full detector will need spatiotemporal grouping, labels, and synchronized IMU signals.
+## Recordings
 
-## Moving-leash recommendation
-
-Keep configuration 01 as conservative default until moving-radar controls show whether 04 provides more useful targets without unacceptable false returns. Both use the same 40 MHz/us chirp (nominal ~10 m unambiguous range); 04 adds TX-power and CFAR sensitivity. Static-clutter filtering and the TI People Tracking firmware assume a stationary/side-mounted device, so a handheld radar + IMU needs its own stabilization and ego-motion compensation on the Pi. Keep fixed mounting/tracker settings for this controlled comparison; do not mistake TI tracker labels as proof of dog detection.
+- The two MP4s show 3D radar point-cloud recordings from campaign runs [C41R01](videos/C41R01_3d.mp4) and [C45R01](videos/C45R01_3d.mp4).
+- [Campaign captures](campaign_data/) and [sessions](sessions/) contain original UART frames, point and frame CSVs, IMU samples where available, and capture settings. Earlier bench sessions are preserved as data evidence. The final `detect_*` sessions and `dog_still_run3` use the current capture format.
