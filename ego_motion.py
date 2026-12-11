@@ -4,13 +4,13 @@ import numpy as np
 from scipy.spatial.transform import Rotation as R
 
 
-# Mounting and sensor timing
+# mounting and timing
 R_IMU_FROM_RADAR = np.diag([-1.0, -1.0, 1.0])  # 180 degrees about the vertical axis
-LEVER_ARM_M = np.zeros(3)  # Radar antenna position relative to the IMU, in IMU axes
+LEVER_ARM_M = np.zeros(3)  # radar antenna offset in IMU axes
 TIME_OFFSET_S = 0.0
 G = 9.81  # m/s²
-CLUTTER_REMOVAL_ON = True  # Match the chirp configuration's clutterRemoval setting
-DOPPLER_VMAX = None  # Maximum unambiguous Doppler speed when wrapping is enabled
+CLUTTER_REMOVAL_ON = True  # match clutterRemoval in the radar config
+DOPPLER_VMAX = None  # set to enable Doppler wrapping
 SNR_COL = "auto"
 
 # IMU stillness
@@ -22,7 +22,7 @@ STILL_OVERRIDE_AGREE = 0.25
 STILL_OVERRIDE_MIN_INL = 8
 STILL_OVERRIDE_PASSES = 6
 
-# Radar velocity fitting and sparse-frame pooling
+# radar velocity fitting
 SIGMA_D = 0.04  # m/s
 FIT_MIN_PTS = 6
 RANSAC_THR = 0.11  # m/s
@@ -43,7 +43,7 @@ SPIKE_THR = 1.0
 SPIKE_THR_FUSED = 0.4
 rng = np.random.default_rng(0)
 
-# Velocity smoothing, acceleration fusion, and static-point filtering
+# smoothing and still-point filtering
 FUSE_ACCEL = True
 ACCEL_SIGMA_S = 0.1
 SMOOTH_SIGMA_S = 0.1
@@ -84,8 +84,8 @@ def map_velocity(U, d, w, sigma=None):
     """
     s2 = (SIGMA_D if sigma is None else sigma) ** 2
     A = -U
-    Aw = A.T * w                                   # (3, N): each column weighted by its point
-    info = Aw @ A / s2 + prior_info()              # "information" = inverse covariance
+    Aw = A.T * w  # weight each point
+    info = Aw @ A / s2 + prior_info()  # inverse covariance
     cov = np.linalg.inv(info)
     return cov @ (Aw @ d) / s2, cov
 
@@ -100,7 +100,7 @@ def point_weights(pts):
         return np.ones(len(pts)), None
     s = pts[col].to_numpy(float)
     if "db" in col.lower():
-        s = 10 ** (s / 20)                         # dB -> linear amplitude
+        s = 10 ** (s / 20)  # dB to linear amplitude
     s = np.where(np.isfinite(s) & (s > 0), s, np.nan)
     med = np.nanmedian(s) if np.isfinite(s).any() else np.nan
     if not np.isfinite(med) or med <= 0:
@@ -111,11 +111,11 @@ def point_weights(pts):
 def nav_rotation(slerp, R_ir, t0):
     """Yaw-only rotation IMU-world -> nav, chosen so the radar boresight points along +y
     (horizontally) at time t0. Pitch and roll are NOT removed: nav z stays true up."""
-    R_start = slerp(t0) * R_ir                     # radar -> IMU world at the first frame
-    b = R_start.apply([0.0, 1.0, 0.0])             # boresight direction in IMU world
+    R_start = slerp(t0) * R_ir  # radar to IMU world at the first frame
+    b = R_start.apply([0.0, 1.0, 0.0])  # where the radar points
     if np.hypot(b[0], b[1]) > 0.2:
         R_yaw = R.from_euler("z", np.pi / 2 - np.arctan2(b[1], b[0]))
-    else:                                          # boresight ~vertical: use the radar x axis
+    else:  # use the x axis if the radar points straight up
         x = R_start.apply([1.0, 0.0, 0.0])
         R_yaw = R.from_euler("z", -np.arctan2(x[1], x[0]))
     return R_yaw, R_start
@@ -147,7 +147,7 @@ def robust_fit(U, d, w, v_pred=None):
     thr2 = RANSAC_THR ** 2
     w = w / w.mean()
 
-    def resid(v):                                  # 0 for a static point if v is right
+    def resid(v):  # near zero for a static point with a good fit
         return wrap_doppler(d + U @ v)
 
     def cost(v):
@@ -163,26 +163,26 @@ def robust_fit(U, d, w, v_pred=None):
     n_needed, it, ones3 = RANSAC_MAX_ITERS, 0, np.ones(3)
     while it < min(RANSAC_MAX_ITERS, max(n_needed, RANSAC_MIN_ITERS)):
         it += 1
-        s = rng.choice(n, 3, replace=False)        # 3 random points -> 3 equations
-        v, _ = map_velocity(U[s], d[s], ones3)     # prior keeps near-parallel samples sane
+        s = rng.choice(n, 3, replace=False)  # 3 points for 3 velocity components
+        v, _ = map_velocity(U[s], d[s], ones3)  # the prior helps if the rays are nearly parallel
         c = cost(v)
         if c < best_c:
             best_c, best_v = c, v
             frac = np.mean(np.abs(resid(v)) < RANSAC_THR)
-            if frac > 0:                           # tries needed to be RANSAC_CONF sure
+            if frac > 0:  # update how many tries we need
                 n_needed = int(np.ceil(np.log(1 - RANSAC_CONF) /
                                        np.log(max(1 - frac ** 3, 1e-12))))
 
-    # refit on the agreeing points (a few rounds, since the agreeing set can change)
+    # refit on the inliers a few times as they can change
     v, cov = best_v, None
     for _ in range(3):
         r = resid(v)
         inl = np.abs(r) < RANSAC_THR
         if inl.sum() < 3:
             return None
-        d_un = r[inl] - U[inl] @ v                 # doppler "unwrapped" next to the prediction
+        d_un = r[inl] - U[inl] @ v  # unwrap Doppler near the prediction
         v, cov = map_velocity(U[inl], d_un, w[inl])
-    # use the actual residual spread as the noise level (never below SIGMA_D)
+    # use the residual spread with a minimum noise floor
     r = resid(v)
     inl = np.abs(r) < RANSAC_THR
     if inl.sum() < 3:
@@ -195,7 +195,7 @@ def robust_fit(U, d, w, v_pred=None):
 def fit_frames(frames, guides=None):
     """Run robust_fit on every frame (pooling sparse frames), set fit_status, and
     decide whether IMU-"still" frames really are still (see STILL_OVERRIDE_SPEED)."""
-    for f in frames:                               # start from the IMU's opinion each pass
+    for f in frames:  # reset to the IMU stillness flag each pass
         f["still"], f["still_override"] = f["imu_still"], False
     for i, f in enumerate(frames):
         f.update(fit_v=None, fit_cov=None, inlier=0.0, n_pool=0,
@@ -207,11 +207,10 @@ def fit_frames(frames, guides=None):
                       and np.hypot(guide[0], guide[1]) > STILL_OVERRIDE_SPEED
                       and np.hypot(*(f["fit_v"] - guide)[:2]) < STILL_OVERRIDE_AGREE
                       and f["inl_own"].sum() >= STILL_OVERRIDE_MIN_INL)
-            if moving:                             # the radar clearly sees us moving
+            if moving:  # the fit agrees with the moving prediction
                 f["still"], f["still_override"] = False, True
             elif CLUTTER_REMOVAL_ON:
-                # with clutter removal on, a still radar only sees movers -> its fit
-                # would be a passing person's velocity
+                # with clutter removal on, a still radar mostly sees other things moving
                 f["fit_status"] = "ignored_still"
 
 
@@ -220,8 +219,7 @@ def fit_one(frames, i, f, guide):
     U, d, w = f["U_n"], f["d"], f["w"]
     n_own = len(d)
     if n_own < POOL_MIN_PTS and POOL_NEIGHBORS > 0:
-        # borrow neighbouring frames' points (assumes v is ~constant over ~0.1 s;
-        # everything is already in nav axes, so turning in between doesn't matter)
+        # borrow nearby points in nav axes while the radar velocity is roughly constant
         parts = [(U, d, w)]
         lo = max(0, i - POOL_NEIGHBORS)
         hi = i if SMOOTH_CAUSAL else min(len(frames) - 1, i + POOL_NEIGHBORS)
@@ -236,14 +234,14 @@ def fit_one(frames, i, f, guide):
         f["n_pool"] = len(d) - n_own
     res = robust_fit(U, d, w, guide)
     if res is None:
-        f["fit_status"] = "no_fit"                 # too few points
+        f["fit_status"] = "no_fit"
         return
     f["fit_v"], f["fit_cov"], f["inlier"] = res["v"], res["cov"], res["frac"]
-    f["inl_own"] = res["inl"][:n_own]              # this frame's own points only
+    f["inl_own"] = res["inl"][:n_own]  # keep inliers from this frame
     if res["frac"] < RANSAC_MIN_INLIER:
-        f["fit_status"] = "weak_fit"               # too few points agreed with it
+        f["fit_status"] = "weak_fit"
     elif np.linalg.norm(res["v"]) > MAX_SPEED:
-        f["fit_status"] = "too_fast"               # impossible for a walker
+        f["fit_status"] = "too_fast"
     else:
         f["fit_status"] = "ok"
 
@@ -266,7 +264,7 @@ def remove_spikes(frames, fused):
         if near.sum() >= 3:
             e = V[k] - np.median(V[near], axis=0)
             C = frames[i]["fit_cov"] + (thr / 2) ** 2 * np.eye(3)
-            if e @ np.linalg.solve(C, e) > 4.0:    # ~ |e| > SPIKE_THR when the fit is sure
+            if e @ np.linalg.solve(C, e) > 4.0:  # roughly the speed threshold when the fit is confident
                 spikes.append(i)
     for i in spikes:
         frames[i]["fit_status"] = "spike"
@@ -336,7 +334,7 @@ def curve_at(t, A, sigma, q, exclude=None):
         j = before[-1] if len(before) else after[0]
         return X[j], C[j]
     e = 0.5 * (dt / sigma) ** 2
-    w = np.exp(-(e - e.min()))                     # relative weights (avoids underflow)
+    w = np.exp(-(e - e.min()))  # shift weights to avoid underflow
     I = np.linalg.inv(C)
     S_inv = np.linalg.inv(np.einsum("n,nij->ij", w, I))
     x = S_inv @ np.einsum("n,nij,nj->i", w, I, X)
@@ -352,12 +350,12 @@ def evaluate_curve(frames, A, fused):
             f["v"], f["cov"], f["source"] = np.zeros(3), STILL_SIGMA ** 2 * np.eye(3), "still"
             continue
         res = curve_at(f["t"], A, sigma, q)
-        if res is None:                            # nothing close enough to trust
+        if res is None:
             f["v"], f["cov"], f["source"] = np.zeros(3), np.zeros((3, 3)), "none"
             continue
         f["v"] = res[0] + (f["v_imu"] if fused else 0.0)
         f["cov"] = res[1]
-        # "radar" = this frame had its own good fit; "interp" = filled in from neighbours
+        # radar uses a fit from this frame, interp uses nearby frames
         f["source"] = "radar" if f["fit_status"] == "ok" else "interp"
 
 
@@ -388,14 +386,14 @@ def build_frames(pts, imu, R_yaw, R_ir, rows, fnums, t_frame, w_all):
     D = pts["doppler_m_s"].to_numpy(float)
     frames = []
     for idx, fnum, t in zip(rows, fnums, t_frame):
-        if t < t_imu[0] or t > t_imu[-1]:          # outside the IMU recording
+        if t < t_imu[0] or t > t_imu[-1]:
             continue
         P = XYZ[idx]
         rr = np.linalg.norm(P, axis=1)
-        good = rr > 1e-6                           # a zero-range point has no direction
+        good = rr > 1e-6  # zero range has no direction
         idx, P, rr = idx[good], P[good], rr[good]
-        U = P / rr[:, None]                        # unit vectors, radar axes
-        q_nr = R_yaw * slerp(t) * R_ir             # radar axes -> nav axes at this instant
+        U = P / rr[:, None]  # unit rays in radar axes
+        q_nr = R_yaw * slerp(t) * R_ir  # radar to nav axes
         k = np.searchsorted(t_imu, t, side="right") - 1
         gyro = np.array([np.interp(t, t_imu, imu["gyro"][:, c]) for c in range(3)])
         frames.append(dict(t=t, frame=fnum, idx=idx, P=P, U=U, U_n=q_nr.apply(U),
@@ -408,18 +406,18 @@ def build_frames(pts, imu, R_yaw, R_ir, rows, fnums, t_frame, w_all):
 def add_imu_velocity(frames, imu, R_yaw):
     """Integrate the accelerometer (gravity removed, nav axes) into a velocity at each
     frame. It drifts, but only slowly - the radar anchors take that drift out."""
-    q_ni = R_yaw * imu["q_wi"]                     # IMU axes -> nav axes, every sample
+    q_ni = R_yaw * imu["q_wi"]  # IMU to nav axes
     if imu["lin"] is not None:
         a = q_ni.apply(imu["lin"])
     else:
-        a = q_ni.apply(imu["acc"]) - np.array([0.0, 0.0, G])   # accel at rest reads +g up
+        a = q_ni.apply(imu["acc"]) - np.array([0.0, 0.0, G])  # subtract gravity
     t = imu["t"]
     V = np.zeros_like(a)
-    V[1:] = np.cumsum(0.5 * (a[1:] + a[:-1]) * np.diff(t)[:, None], axis=0)   # trapezoid rule
+    V[1:] = np.cumsum(0.5 * (a[1:] + a[:-1]) * np.diff(t)[:, None], axis=0)
     tf = np.array([f["t"] for f in frames])
     Vf = np.column_stack([np.interp(tf, t, V[:, c]) for c in range(3)])
     for f, v in zip(frames, Vf):
-        # the antenna sits LEVER_ARM_M away from the IMU chip: it also moves by w x r
+        # add the antenna velocity from rotation about the IMU
         lever = (f["q_nr"] * R.from_matrix(R_IMU_FROM_RADAR).inv()).apply(np.cross(f["gyro"], LEVER_ARM_M))
         f["v_imu"] = v + lever
 
@@ -435,13 +433,11 @@ def run_pipeline(pts, imu, R_ir, rows, fnums, t_frame, w_all):
     frames = build_frames(pts, imu, R_yaw, R_ir, rows, fnums, t_frame, w_all)
     add_imu_velocity(frames, imu, R_yaw)
 
-    # ---- STEP 2/3: pass 1 - unguided fits, curve ----
+    # first pass fits without a guide
     fit_frames(frames)
     A1 = run_curve(frames, FUSE_ACCEL)
 
-    # ---- STEP 4: pass 2 - fits guided by the neighbours' curve, curve again ----
-    # Repeated while it keeps finding IMU-"still" frames that are really moving, so a
-    # long steady stroke gets re-checked from both ends inward.
+    # use nearby fits to recheck frames that the IMU marked still
     A, n_over = A1, -1
     for _ in range(STILL_OVERRIDE_PASSES):
         fit_frames(frames, guides_from_neighbours(frames, A, FUSE_ACCEL))
@@ -451,7 +447,7 @@ def run_pipeline(pts, imu, R_ir, rows, fnums, t_frame, w_all):
             break
         n_over = k
 
-    # ---- radar position: integrate the velocity curve (trapezoid rule), start = origin ----
+    # integrate the velocity curve from the origin
     tf = np.array([f["t"] for f in frames])
     Vf = np.array([f["v"] for f in frames]).reshape(-1, 3)
     pos = np.zeros_like(Vf)

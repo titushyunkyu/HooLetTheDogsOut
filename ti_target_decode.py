@@ -89,7 +89,7 @@ def parse_ti_target_tlvs(packet: bytes):
             if length != 4:
                 raise ValueError('presence TLV must have 4 bytes')
             presence = struct.unpack_from('<I', data)[0]
-    # TI's only packet padding is at the end, to the next multiple of 32 bytes.
+    # the packet ends with padding up to the next 32-byte boundary
     if (cursor + 31) // 32 * 32 != len(packet):
         raise ValueError('inconsistent 32-byte packet padding')
     from dataclasses import replace

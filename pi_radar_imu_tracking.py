@@ -31,7 +31,7 @@ import pipeline_diagnostic_panel
 from alert_logic import AlertSettings
 from object_tracker import TrackerSettings
 
-LIVE = None  # live_doppler.LiveDoppler, set in main() unless --no-live-doppler
+LIVE = None  # set when the tracker starts
 
 
 def utc_now():
@@ -67,7 +67,7 @@ def imu_worker(output: Path | None, shared: SharedState, stop: threading.Event, 
         )
         from adafruit_bno08x.i2c import BNO08X_I2C
 
-        # On Pi OS the I2C clock comes from /boot/firmware/config.txt.
+        # Pi OS sets the clock in /boot/firmware/config.txt
         i2c = busio.I2C(board.SCL, board.SDA)
         sensor = BNO08X_I2C(i2c)
         report_interval_us = int(1_000_000 / rate_hz)
@@ -95,7 +95,7 @@ def imu_worker(output: Path | None, shared: SharedState, stop: threading.Event, 
                     quat = sensor.quaternion
                     gyro = sensor.gyro
                     accel = sensor.acceleration
-                    # Timestamp when the complete set is available to Python.
+                    # timestamp the completed IMU sample
                     mono = time.monotonic_ns()
                     stamp = utc_now() if output is not None else ''
                     if quat is None or gyro is None or accel is None:
@@ -114,7 +114,6 @@ def imu_worker(output: Path | None, shared: SharedState, stop: threading.Event, 
                     shared.update(imu_status=f'read error ({errors}): {exc}')
                     if errors <= 4:
                         print('IMU read error:', repr(exc), flush=True)
-                    # Repeated I2C errors likely require bus/wiring investigation.
                     if errors >= 20:
                         raise RuntimeError('IMU had 20 read errors; check BNO085 I2C bus') from exc
                     stop.wait(0.1)
@@ -122,7 +121,7 @@ def imu_worker(output: Path | None, shared: SharedState, stop: threading.Event, 
     except Exception as exc:
         print('IMU WORKER FAILED:', repr(exc), flush=True)
         shared.update(imu_status=f'FAILED: {exc}')
-        # Let radar continue; this experiment can still diagnose the problem.
+        # keep the radar running if the IMU fails
 
 
 def radar_worker(args, output: Path | None, shared: SharedState, stop: threading.Event):
@@ -150,7 +149,7 @@ def radar_worker(args, output: Path | None, shared: SharedState, stop: threading
                          'snr_ti_units', 'range_m', 'azimuth_rad',
                          'elevation_rad', 'session_label'])
             data.reset_input_buffer()
-            # Wake the radar's CLI before configuring (it can miss the first command after a replug).
+            # wake the CLI so it catches the first config command
             cli.write(b"\n"); time.sleep(0.5); cli.reset_input_buffer()
             send_configuration(cli, Path(args.cfg))
             shared.update(running=True)
@@ -159,7 +158,6 @@ def radar_worker(args, output: Path | None, shared: SharedState, stop: threading
             for packet in packets_from_serial(data, stop_at):
                 if stop.is_set():
                     break
-                # Capture raw packets only when recording is explicitly enabled.
                 if output is not None:
                     raw.write(packet)
                 try:
@@ -182,8 +180,8 @@ def radar_worker(args, output: Path | None, shared: SharedState, stop: threading
                 for index, values in enumerate(points):
                     pw.writerow([stamp, mono, fnum, index, *values, args.label])
                 shared.frame(fnum, points, bad, gaps)
-                # TI's on-chip GTRACK results, retained as a separate benchmark.
-                # Association TLV 1011 indexes PREVIOUS frame, not this one.
+                # log TI hardware tracks separately
+                # association TLV 1011 points to the previous frame
                 try:
                     ti, _previous_point_ids, _presence = parse_ti_target_tlvs(packet)
                     shared.update(ti_targets=[target.as_dict() for target in ti])
@@ -211,7 +209,6 @@ def radar_worker(args, output: Path | None, shared: SharedState, stop: threading
         stop.set()
 
 
-# A dedicated two-plot dashboard: no duplicate raw/side/compensation graphs.
 HTML_PLUS_IMU = tracking_panel.build_live_dashboard()
 
 
@@ -273,8 +270,7 @@ def add_tracking_arguments(ap):
 
 def build_tracker(args, shared, output=None, *, clock=None):
     tracking_settings = TrackerSettings.compensated_movers(strict=args.strict_tracking)
-    # Display and track objects up to 10 m. The independent alert policy
-    # remains capped at 8 m; actual sensor range depends on TI .cfg.
+    # track out to 10 m so approaching objects can get a vote before the 8 m alert zone
     tracking_settings.max_range_m = 10.0
     tracking_settings.min_range_m = args.min_object_range_m
     tracking_settings.require_motion_displacement = args.confirm_trajectory_motion
@@ -364,10 +360,16 @@ def main():
             'imu_transport': 'BNO085 I2C', 'imu_requested_hz': args.imu_hz,
             'strict_tracking': args.strict_tracking,
             'clustering_input': args.cluster_input,
-        'compensation_mode': args.compensation_mode,
-        'comp_lookahead_frames': args.comp_lookahead_frames,
+            'compensation_mode': args.compensation_mode,
+            'comp_lookahead_frames': args.comp_lookahead_frames,
+            'comp_window_frames': args.comp_window_frames,
+            'assume_stationary': args.assume_stationary,
+            'confirm_trajectory_motion': args.confirm_trajectory_motion,
+            'no_kalman_guided_recovery': args.no_kalman_guided_recovery,
+            'no_tentative_guided_recovery': args.no_tentative_guided_recovery,
             'min_object_range_m': args.min_object_range_m,
             'alert_lateral_m': args.alert_lateral_m,
+            'alert_moving_votes': args.alert_moving_votes,
             'moving_point_speed_threshold_override': args.mover_threshold,
             'plot_forward_m': 10.0, 'alert_range_m': 8.0,
             'haptic_output': 'not integrated',

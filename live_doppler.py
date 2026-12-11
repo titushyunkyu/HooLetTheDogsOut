@@ -12,18 +12,17 @@ class LiveDoppler:
     def __init__(self, output: Path, history_frames=400):
         self.output = output
         self.lock = threading.Lock()
-        self.entries = deque(maxlen=history_frames)   # ~20 s at 18 frames/s
+        self.entries = deque(maxlen=history_frames)  # about 20 s at 18 Hz
         self.seq = 0
         self.q = queue.Queue(maxsize=40)
         self.dropped = 0
         self.status = 'starting'
-        self.C = None                                 # compensate.py, once imported
-        self.imu = None                               # latest IMU sample
+        self.C = None
+        self.imu = None
         self.still_since = None
-        self.prev = None                              # previous frame (for pooling)
-        self.last_good = None                         # (t, v) of the last good radar fit
+        self.prev = None  # previous frame for pooling
+        self.last_good = None  # time and velocity of the last good fit
 
-    # ---------------------------------------------------------------- inputs ----
     def imu_sample(self, mono_ns, quat, gyro, accel):
         """Called from the IMU thread for every sample."""
         with self.lock:
@@ -36,7 +35,6 @@ class LiveDoppler:
         except queue.Full:
             self.dropped += 1
 
-    # ---------------------------------------------------------------- worker ----
     def run(self, stop: threading.Event):
         try:
             import numpy as np
@@ -78,12 +76,12 @@ class LiveDoppler:
         C, np = self.C, self.np
         with self.lock:
             imu = self.imu
-        if imu is None or t - imu[0] > 0.5:           # no IMU, or IMU data is stale
+        if imu is None or t - imu[0] > 0.5:  # skip missing or stale IMU data
             return None, None
         q = np.array(imu[1], float)
-        if abs(np.linalg.norm(q) - 1.0) > 0.1:        # BNO08x sends zeros at startup
+        if abs(np.linalg.norm(q) - 1.0) > 0.1:  # the BNO08x can send zeros on startup
             return None, None
-        rot = self.Rot.from_quat(q)                   # (i, j, k, real) = scipy order
+        rot = self.Rot.from_quat(q)  # quaternion order is x, y, z, w
         a_lin = rot.apply(np.array(imu[3], float)) - np.array([0.0, 0.0, C.G])
         quiet = (np.linalg.norm(imu[2]) < C.ZUPT_GYRO and
                  np.linalg.norm(a_lin) < C.ZUPT_ACC)
@@ -96,7 +94,7 @@ class LiveDoppler:
 
     def process(self, t, fnum, pts):
         raw = [round(p[3], 3) for p in pts]
-        if self.C is None:                            # raw graph only
+        if self.C is None:  # only raw points when compensation is off
             self._add(t, raw, [], None, 'off', 0.0)
             return None
         C, np = self.C, self.np
@@ -112,10 +110,10 @@ class LiveDoppler:
         w = np.clip(np.where(snr > 0, snr / med, 1.0), 0.25, 4.0) if len(snr) else snr
 
         still, rot = self._still(t)
-        if rot is not None:                           # turn into gravity-levelled axes
+        if rot is not None:  # rotate into gravity-levelled axes
             U = (rot * self.R_ir).apply(U) if len(U) else U
 
-        # sparse frame: borrow the previous frame's points (same rule as ego_motion.py)
+        # borrow points from the previous frame when this one is sparse
         Uf, df, wf = U, d, w
         if (len(d) < C.POOL_MIN_PTS and self.prev is not None
                 and t - self.prev[0] <= C.POOL_MAX_DT_S):
@@ -155,7 +153,6 @@ class LiveDoppler:
             self.entries.append(dict(seq=self.seq, t=round(t, 4), raw=raw, comp=comp,
                                      v=v, src=src, ms=round(ms, 1)))
 
-    # ----------------------------------------------------------------- output ---
     def since(self, seq):
         with self.lock:
             new = [e for e in self.entries if e['seq'] > seq]

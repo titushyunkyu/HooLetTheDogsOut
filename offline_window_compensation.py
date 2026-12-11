@@ -57,7 +57,7 @@ def build_imu_data(samples, C):
     q_wi = Rotation.from_quat(np.vstack([row[1] for row in unique]))
     gyro = np.vstack([row[2] for row in unique])
     accel = np.vstack([row[3] for row in unique])
-    # Exactly the original load_imu() stillness test (not |norm(accel)-g|).
+    # remove gravity in world axes before testing stillness
     a_lin = q_wi.apply(accel) - np.array([0., 0., C.G])
     still = ((np.linalg.norm(gyro, axis=1) < C.ZUPT_GYRO) &
              (np.linalg.norm(a_lin, axis=1) < C.ZUPT_ACC))
@@ -82,7 +82,7 @@ class OfflineWindowCompensator:
         self.window_frames = int(window_frames)
         self.R_ir = Rotation.from_matrix(self.C.R_IMU_FROM_RADAR)
         self.cached = bool(cached)
-        self._fit_cache = {}  # frame number -> one unguided radar fit in IMU-world axes
+        self._fit_cache = {}  # first-pass fit by radar frame number
 
     def compensate(self, frames, imu_samples):
         """Returns (target_frame_tuple, LiveDoppler-compatible entry, stats).
@@ -100,11 +100,7 @@ class OfflineWindowCompensator:
         imu = build_imu_data(imu_samples, C)
         if imu is None:
             return self._invalid(frames[target_i], 'none', 'IMU window unavailable')
-        # Live IMU and UART frames arrive asynchronously. We need an IMU pose
-        # for the DELAYED TARGET, not necessarily every later radar frame.
-        # Drop only unsupported future-frame context; keep original target id.
-        # This reduces avoidable source='none' frames without fabricating IMU
-        # samples farther than the existing 50-ms hold tolerance.
+        # keep the target frame and trim later context that has no IMU pose yet
         original_window_length = len(frames)
         latest_covered_t = float(imu['t'][-1]) + 0.050
         while (len(frames) > target_i + 1 and
@@ -114,12 +110,7 @@ class OfflineWindowCompensator:
         if frames[-1][0] + C.TIME_OFFSET_S > latest_covered_t:
             return self._invalid(frames[target_i], 'none',
                                  'target frame newer than usable IMU samples')
-        # IMU is typically sampled at 25 Hz and radar at ~18 Hz. A packet can
-        # arrive up to one IMU sampling period before the next IMU sample.
-        # A bounded <=50 ms zero-order orientation/accel hold for the newest
-        # radar frame avoids randomly dropping windows due to sampling phase.
-        # This is an explicit live-only approximation; the whole-record offline
-        # algorithm has complete IMU samples at every frame time.
+        # hold the last IMU sample for up to 50 ms to cover normal arrival jitter
         latest_radar_t = max(t for t, _, _ in frames) + C.TIME_OFFSET_S
         hold_s = max(0., latest_radar_t - imu['t'][-1])
         if hold_s > 0.050:
@@ -127,8 +118,7 @@ class OfflineWindowCompensator:
                                  f'IMU too stale for window: {hold_s:.3f}s')
         if hold_s > 0.:
             data = list(imu_samples)
-            # Extend only from the most recent *valid* sample, not a startup
-            # quaternion that happens to have a later host timestamp.
+            # extend from the last valid sample
             data.append((latest_radar_t + 1e-5, imu['q_wi'][-1].as_quat(),
                          imu['gyro'][-1], imu['acc'][-1]))
             imu = build_imu_data(data, C)
@@ -138,7 +128,7 @@ class OfflineWindowCompensator:
         all_rows, target_indices = [], []
         for frame_index, (t, fnum, pts) in enumerate(frames):
             if not (imu['t'][0] <= t + C.TIME_OFFSET_S <= imu['t'][-1]):
-                # The future-looking frame must be bracketed by IMU samples.
+                # the target still needs a pose
                 return self._invalid(frames[target_i], 'none', 'IMU does not bracket radar window')
             for point_index, pt in enumerate(pts):
                 if len(pt) < 5:
@@ -160,14 +150,12 @@ class OfflineWindowCompensator:
         df = pd.DataFrame(all_rows, columns=[
             't', 'frame_num', 'x_m', 'y_m', 'z_m', 'doppler_m_s',
             'snr_ti_units', 'window_frame', 'original_index'])
-        # An explicit frame table is required because frames with zero detections
-        # do not appear in the source CSV's point-based groupby.
+        # keep empty radar frames in the window
         grouped = list(df.groupby('window_frame', sort=True).indices.items())
         rows = [np.asarray(idx, int) for _, idx in grouped]
         nums = np.array([frames[frame_i][1] for frame_i, _ in grouped], int)
         ts = np.array([frames[frame_i][0] + C.TIME_OFFSET_S for frame_i, _ in grouped], float)
-        # The original script re-fits frame times across a full recording. Short
-        # windows don't support a robust long-run fit, so use host timestamps here.
+        # use capture times since the window is too short to refit frame timing
         w, _ = C.point_weights(df)
         result = (self._run_cached(df, imu, rows, nums, ts, w, fnum_target)
                   if self.cached else
@@ -178,7 +166,7 @@ class OfflineWindowCompensator:
         target = next((fr for fr in processed_frames if fr['frame'] == fnum_target), None)
         if target is None:
             return self._invalid(frames[target_i], 'none', 'target frame not processed')
-        # Output the EXACT Doppler correction computed in offline step 5.
+        # correct the target frame with its fitted velocity
         dc = C.wrap_doppler(target['d'] + target['U_n'] @ target['v'])
         dc_by_index = dict(zip(df.iloc[target['idx']]['original_index'].to_numpy(int), dc))
         comp = [[round(float(p[0]), 3), round(float(p[1]), 3),
@@ -186,12 +174,9 @@ class OfflineWindowCompensator:
                  int(abs(float(dc_by_index[i])) < C.STATIC_MIN)]
                 for i, p in enumerate(pts_target) if i in dc_by_index]
         src = target.get('source', 'none')
-        # Offline f['v'] is expressed in a yaw-zeroed nav frame. The existing
-        # object tracker expects velocity in IMU-world axes; undo the yaw.
+        # undo the yaw alignment to get the velocity in IMU world axes
         velocity_imu_world = yaw.inv().apply(target['v'])
-        # A single window's own fit may be compromised by the dominant mover;
-        # source='interp' means the original algorithm used neighboring anchors.
-        # The maximum per-axis 1-sigma is displayed as a quality diagnostic.
+        # interp uses nearby radar fits. report the largest axis uncertainty
         cov = target['cov']
         sigma_max = float(np.sqrt(np.max(np.diag(cov))))
         entry = dict(t=round(t_target, 4), frame_num=fnum_target, src=src,
@@ -232,14 +217,13 @@ class OfflineWindowCompensator:
             fr.update(fit_v=None, fit_cov=None, inlier=0., n_pool=0,
                       inl_own=np.zeros(len(fr['d']), bool), fit_status='no_fit')
         Rmat = yaw.as_matrix()
-        # Every original frame index has a stable cached first-pass estimate.
+        # cache one first-pass fit per frame
         for i, f in enumerate(frames):
             fi = int(f['frame'])
             saved = self._fit_cache.get(fi)
             if saved is None:
                 C.fit_one(frames, i, f, None)
-                # C.fit_frames ignores mover-dominated fits when the IMU is
-                # stationary and radar static-clutter removal is enabled.
+                # ignore other movers when the IMU is still and clutter removal is on
                 if f['imu_still'] and C.CLUTTER_REMOVAL_ON:
                     f['fit_status'] = 'ignored_still'
                 fit = f['fit_v']
@@ -266,7 +250,7 @@ class OfflineWindowCompensator:
         if target_i is None:
             return None
         target = frames[target_i]
-        # Pass 2 guide from ALL other good anchor fits (past and future).
+        # guide the second fit with the other anchors
         A0 = C.build_anchors(frames, C.FUSE_ACCEL)
         guide = C.guides_from_neighbours(frames, A0, C.FUSE_ACCEL)[target_i]
         C.fit_one(frames, target_i, target, guide)
@@ -282,7 +266,7 @@ class OfflineWindowCompensator:
         C.remove_spikes(frames, C.FUSE_ACCEL)
         A1 = C.build_anchors(frames, C.FUSE_ACCEL)
         C.evaluate_curve(frames, A1, C.FUSE_ACCEL)
-        # Keep memory bounded across long (unrecorded) live demonstrations.
+        # drop fits outside the current window
         oldest = min(int(f['frame']) for f in frames)
         self._fit_cache = {k: v for k, v in self._fit_cache.items() if k >= oldest}
         return frames, A1, yaw, start

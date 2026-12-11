@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from ReplayPipeline_v1.replay_sources import (  # noqa: E402
-    STATIONARY_RADAR_CASES, build_cache, choose, discover, source_signature,
+    STATIONARY_RADAR_CASES, build_cache, choose, discover, read_imu, source_signature,
 )
 from object_tracker import (TrackerSettings, WorldObjectTracker,
                             R_IMU_FROM_RADAR)  # noqa: E402
@@ -80,7 +80,7 @@ def resolve_cache(folder: Path, tid: int, args):
             raise ValueError('Supplied --cache-file belongs to a DIFFERENT recording folder')
         if cache.get('mode') != mode:
             raise ValueError(f'Cache mode {cache.get("mode")} differs from --mode {mode}')
-        # Refuse mismatched source files/settings that could silently misalign timestamps.
+        # cache must match the input files and compensation settings
         expected = source_signature(folder,mode,args.lookahead,args.window,args.max_frames)
         if cache.get('source_signature') != expected:
             raise ValueError('Supplied compensation cache is stale/differs in window or max-frames. '
@@ -94,7 +94,7 @@ def resolve_cache(folder: Path, tid: int, args):
 
 def tracker_params(args, config):
     cfg = TrackerSettings.compensated_movers(strict=args.strict_tracking)
-    # Match the live tracking preview and accumulate evidence before 8 m.
+    # match the live tracker’s 10 m preview
     cfg.max_range_m = 10.0
     valid = set(cfg.__dataclass_fields__)
     for key, value in config.items():
@@ -103,7 +103,7 @@ def tracker_params(args, config):
         if key not in valid:
             raise ValueError(f'Unknown tracker setting in configuration CSV: {key}')
         setattr(cfg,key,value)
-    # Same overrides as the sweep runner. These win even if config CSV contains them.
+    # CLI overrides win over the saved settings
     cfg.min_range_m = args.min_object_range_m
     cfg.require_motion_displacement = args.confirm_trajectory_motion
     cfg.kalman_guided_recovery = not args.no_kalman_guided_recovery
@@ -164,8 +164,7 @@ def export_frames(cache, args, params):
             spatial,indices=[],[]
         else:
             spatial,indices=movers.points,movers.indices
-        # Pre-match Kalman prediction from the ACTUAL live Track states. This
-        # is the exact F x part of Track.predict, before the current measurement.
+        # predict from the track state before applying this frame’s measurement
         pred_world={}
         for tr in tracker.tracks:
             dt=max(0.,min(ts-tr.t,.25))
@@ -178,8 +177,7 @@ def export_frames(cache, args, params):
                               motion_gate_birth=args.cluster_input=='hybrid')
         decision=alerts.update(ts,fn,result,imu_pose_available=f['quat'] is not None,
                                capture_to_process_s=0.0)
-        # Make per-frame raw coordinates/values compact. The plot uses x/y from
-        # the same original frame in *all six panels*.
+        # all six plots use the same raw frame
         raw_points=[[finite(p[0]),finite(p[1]),finite(p[3]),finite(p[4]),finite(p[2])]
                     for p in raw]
         comp_records=[[int(p['point_index']),finite(p['doppler_comp_m_s']),
@@ -190,8 +188,7 @@ def export_frames(cache, args, params):
         candidates=[]
         for i,c in enumerate(result['debug_candidates']):
             ids=list(map(int,c['point_indices']))
-            # Candidate centers for drawing in radar-local coordinates. Actual
-            # association scores still come from the unmodified native tracker.
+            # project candidate centers back into radar axes for the plot
             if ids:
                 center=[finite(np.median([raw[j][0] for j in ids])),
                         finite(np.median([raw[j][1] for j in ids]))]
@@ -211,8 +208,7 @@ def export_frames(cache, args, params):
             center=[tr['lateral_m'],tr['forward_m']]
             trail = trails[tid]
             trail.append((ts, current_world[tid]))
-            # Past states must share the current sensor pose before connecting
-            # them. Old radar-local coordinates move with the walker.
+            # draw older positions using the current radar pose
             history = [position for stamp, position in trail if ts - stamp < 1.0
                        and current_rotation is not None]
             prediction = pred_world.get(tid)
@@ -236,10 +232,8 @@ def export_frames(cache, args, params):
                                  'from':predicted,'to':center,'method':trrow['method']})
         for tid in trails.keys() - current_world.keys():
             del trails[tid]
-        # Mirror the v14 live display rule: actual CURRENT-frame indices may
-        # show for a confirmed track even if its evidence is weak. Never
-        # fabricate points for coasting predictions. Tracker already applies
-        # the 3D min range; do not incorrectly recheck it in 2D here.
+        # show real current points on confirmed tracks, even when the match is weak
+        # the tracker already checked range in 3D
         final=[{'id':t['id'],'members':t['members'],'xy':t['xy'],
                 'status':t['status'],'display':t['display'],'speed':t['speed']}
                for t in tracks if t['confirmed'] and t['fresh']
@@ -279,7 +273,8 @@ def main(argv=None):
     ap.add_argument('--cache-dir',type=Path,help='Directory for reusable compensation caches')
     ap.add_argument('--cache-file',type=Path,help='Reuse a compatible compensation cache JSON')
     ap.add_argument('--force-recompute',action='store_true')
-    ap.add_argument('--mode',choices=['cached-lag','offline-window','stationary-reference'],default='cached-lag')
+    ap.add_argument('--mode',choices=['cached-lag','offline-window','stationary-reference'],
+                    help='Defaults to cached-lag, or stationary-reference for fixed-radar campaign runs without usable IMU data')
     ap.add_argument('--lookahead',type=int,default=2)
     ap.add_argument('--window',type=int,default=6)
     ap.add_argument('--mover-threshold',type=float,default=.35)
@@ -304,8 +299,6 @@ def main(argv=None):
             if pick:
                 print(f'C{c:02}R{r:02}: {pick["name"]}')
         return 0
-    if a.case is not None and a.case in (19,27):
-        ap.error('Cases 19 and 27 are absent from your test plan')
     if a.case is not None and not (1<=a.case<=60):
         ap.error('--case must be 1..60')
     if a.mode=='stationary-reference' and a.case is not None:
@@ -318,6 +311,11 @@ def main(argv=None):
     try:
         folder=source_dir(a)
         case=a.case if a.case is not None else 0
+        if a.mode is None:
+            a.mode = 'cached-lag'
+            if a.folder is None and case in STATIONARY_RADAR_CASES and len(read_imu(folder)) < 3:
+                a.mode = 'stationary-reference'
+                print(f'{folder.name}: no usable IMU samples, using the fixed-radar reference', flush=True)
         params=read_params(a.config_file,a.config_id)
         cfg=tracker_params(a,params)
         cache=resolve_cache(folder,case,a)

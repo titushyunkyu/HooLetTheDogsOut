@@ -55,7 +55,7 @@ class LiveReplayTimeline:
         frame = state['frame_num'] if tracking is None else tracking['frame_num']
         if tracking is not None and not self.has_tracking:
             self.has_tracking = True
-            # Prefer the processed version of frames shown raw during warm-up.
+            # replace warm-up frames once their processed versions arrive
             while self.frames and self.frame_number(self.frames[-1]['state']) >= frame:
                 self.frames.pop()
         if not self.frames or self.frame_number(self.frames[-1]['state']) != frame:
@@ -71,8 +71,7 @@ def radar_frames(session):
     from radar_uart import decode_frame, packets_from_file
     from ti_target_decode import parse_ti_target_tlvs
 
-    # The frame timestamps include empty clouds. Point timestamps cover packets
-    # written after the last frames.csv flush in interrupted recordings.
+    # frames.csv includes empty frames. points.csv can cover the tail of an interrupted recording
     timestamps = {}
     points_csv = session / 'points.csv'
     if points_csv.is_file():
@@ -81,11 +80,14 @@ def radar_frames(session):
                 try:
                     timestamps.setdefault(int(row['frame_num']), int(row['host_monotonic_ns']))
                 except (TypeError, ValueError):
-                    # The last buffered row can be incomplete in an interrupted capture.
+                    # skip an incomplete row at the end of a capture
                     continue
     with (session / 'frames.csv').open(newline='', encoding='utf-8-sig') as f:
         for row in csv.DictReader(f):
-            timestamps[int(row['frame_num'])] = int(row['host_monotonic_ns'])
+            try:
+                timestamps[int(row['frame_num'])] = int(row['host_monotonic_ns'])
+            except (TypeError, ValueError):
+                continue
 
     invalid = 0
     for packet in packets_from_file(session / 'frames.bin'):
@@ -106,40 +108,41 @@ def radar_frames(session):
 def imu_samples(path):
     with path.open(newline='', encoding='utf-8-sig') as f:
         for row in csv.DictReader(f):
-            quat = [float(row[f'quat_{axis}']) for axis in ('i', 'j', 'k', 'real')]
-            gyro = [float(row[f'gyro_{axis}_rad_s']) for axis in 'xyz']
-            accel = [float(row[f'accel_{axis}_m_s2']) for axis in 'xyz']
-            yield int(row['host_monotonic_ns']), 'imu', (quat, gyro, accel)
+            try:
+                ts = int(row['host_monotonic_ns'])
+                quat = [float(row[f'quat_{axis}']) for axis in ('i', 'j', 'k', 'real')]
+                gyro = [float(row[f'gyro_{axis}_rad_s']) for axis in 'xyz']
+                accel = [float(row[f'accel_{axis}_m_s2']) for axis in 'xyz']
+            except (TypeError, ValueError):
+                continue
+            if all(map(math.isfinite, quat + gyro + accel)):
+                yield ts, 'imu', (quat, gyro, accel)
 
 
-def tracking_args(session, app):
+def tracking_args(recorded, app):
     parser = argparse.ArgumentParser(add_help=False)
     app.add_tracking_arguments(parser)
     parser.add_argument('--assume-stationary', action='store_true')
-    metadata = session / 'metadata.json'
-    if metadata.is_file():
-        recorded = json.loads(metadata.read_text(encoding='utf-8'))
-        for source, option in (
-            ('compensation_mode', 'compensation_mode'),
-            ('comp_lookahead_frames', 'comp_lookahead_frames'),
-            ('comp_window_frames', 'comp_window_frames'),
-            ('clustering_input', 'cluster_input'),
-            ('strict_tracking', 'strict_tracking'),
-            ('min_object_range_m', 'min_object_range_m'),
-            ('moving_point_speed_threshold_override', 'mover_threshold'),
-        ):
-            if source in recorded:
-                parser.set_defaults(**{option: recorded[source]})
+    for name in ('compensation_mode', 'comp_lookahead_frames', 'comp_window_frames',
+                 'strict_tracking', 'min_object_range_m', 'alert_lateral_m', 'alert_moving_votes',
+                 'assume_stationary', 'confirm_trajectory_motion', 'no_kalman_guided_recovery',
+                 'no_tentative_guided_recovery'):
+        if name in recorded:
+            parser.set_defaults(**{name: recorded[name]})
+    if 'clustering_input' in recorded:
+        parser.set_defaults(cluster_input=recorded['clustering_input'])
+    if 'moving_point_speed_threshold_override' in recorded:
+        parser.set_defaults(mover_threshold=recorded['moving_point_speed_threshold_override'])
     return parser.parse_args([])
 
 
-def play_live(session, speed):
+def play_live(session, speed, recorded):
     import pi_radar_imu_tracking as app
 
     radar = radar_frames(session)
     first_radar = next(radar, None)
     if first_radar is None:
-        raise ValueError(f'{session.name} has no timestamped radar frames')
+        raise ValueError(f'{session.name} has no replayable radar frames')
     imu_path = session / 'imu.csv'
     imu = imu_samples(imu_path) if imu_path.is_file() else ()
     events = heapq.merge(imu, chain((first_radar,), radar), key=lambda event: event[0])
@@ -154,11 +157,10 @@ def play_live(session, speed):
     dispatched = time.monotonic()
 
     def processing_clock():
-        # Keep the captured lookahead delay and account for actual compute time.
-        # The wall-clock pacing and recording's monotonic epoch are separate.
+        # use capture time for lookahead and add the time spent processing
         return capture_time + (time.monotonic() - dispatched)
 
-    live = app.build_tracker(tracking_args(session, app), shared,
+    live = app.build_tracker(tracking_args(recorded, app), shared,
                              clock=processing_clock)
     worker = threading.Thread(target=live.run, args=(stop,), daemon=True)
     timeline = LiveReplayTimeline()
@@ -194,7 +196,7 @@ def play_live(session, speed):
                 shared.update(**ti)
                 capture_time, dispatched = event_time, time.monotonic()
                 live.radar_frame(ns, frame, points)
-                # Keep future IMU samples out of the current frame's processing.
+                # finish this frame before feeding in newer IMU samples
                 live.q.join()
                 if live.status != 'running':
                     raise ValueError(f'Live tracker: {live.status}')
@@ -236,15 +238,32 @@ def main(argv=None):
     if session.parent != sessions.resolve() or not session.is_dir():
         parser.error(f'No recording folder named {args.session!r} inside {sessions}')
     try:
+        metadata = session / 'metadata.json'
+        recorded = json.loads(metadata.read_text(encoding='utf-8')) if metadata.is_file() else {}
         if args.view == 'live':
-            return play_live(session, args.speed)
-        else:
-            from ReplayPipeline_v1.replay_pipeline import main as play_pipeline
+            return play_live(session, args.speed, recorded)
+        from ReplayPipeline_v1.replay_pipeline import main as play_pipeline
 
-            out = ROOT / 'replays'
-            return play_pipeline(['--folder', str(session), '--out', str(out),
-                                  '--cache-dir', str(out / '_cache' / session.name),
-                                  '--speed', str(args.speed), '--open'])
+        out = ROOT / 'replays'
+        options = ['--folder', str(session), '--out', str(out),
+                   '--cache-dir', str(out / '_cache' / session.name),
+                   '--speed', str(args.speed), '--open']
+        for name, flag in (
+            ('min_object_range_m', '--min-object-range-m'),
+            ('clustering_input', '--cluster-input'),
+            ('comp_lookahead_frames', '--lookahead'),
+            ('comp_window_frames', '--window'),
+            ('moving_point_speed_threshold_override', '--mover-threshold'),
+        ):
+            if recorded.get(name) is not None:
+                options.extend((flag, str(recorded[name])))
+        if recorded.get('compensation_mode') in ('cached-lag', 'offline-window'):
+            options.extend(('--mode', recorded['compensation_mode']))
+        for name in ('strict_tracking', 'confirm_trajectory_motion', 'no_kalman_guided_recovery',
+                     'no_tentative_guided_recovery'):
+            if recorded.get(name):
+                options.append('--' + name.replace('_', '-'))
+        return play_pipeline(options)
     except KeyboardInterrupt:
         return 130
     except (OSError, ValueError, KeyError) as exc:

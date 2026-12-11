@@ -20,12 +20,12 @@ MAX_VOTE_SEPARATION_S = 0.09
 
 @dataclass(frozen=True)
 class AlertSettings:
-    # Alert zone is in the moving radar's LOCAL coordinate frame.
+    # zone is relative to the radar
     min_range_m: float = 0.70
     max_range_m: float = 8.0
     min_forward_m: float = 0.0
     max_abs_lateral_m: float = 8.0
-    # Require evidence from several radar frames, not a one-frame noise burst.
+    # wait for evidence across several frames
     min_pooled_points: int = 6
     min_current_points: int = 6
     min_supporting_frames: int = 3
@@ -35,19 +35,16 @@ class AlertSettings:
     moving_votes: int = 2
     vote_window_s: float = 0.25
     min_consecutive_good_frames: int = 3
-    # If 5+ independently moving tracks appear simultaneously, assume a
-    # common ego-motion/reflection artifact until the scene is checked.
+    # a burst of moving tracks usually means ego motion or reflections
     max_simultaneous_moving_tracks: int = 4
     clear_hold_s: float = 0.60
     retrigger_cooldown_s: float = 1.50
-    # Avoid a new vibration pulse for the SAME track after a brief miss.
-    # Still allows a new track to trigger. ID fragmentation needs lab validation.
+    # keep a short miss from pulsing again for the same ID
     same_track_retrigger_s: float = 5.0
-    # Fail closed if the processing thread stalls or lags behind the capture.
+    # expire alerts if sensor data stops or falls behind
     stale_timeout_s: float = 0.30
     max_capture_to_process_s: float = 0.25
-    # With two-vote alerts, a confirmed approaching track can earn its first
-    # vote outside the warning range. Its second vote must be in the zone.
+    # an approaching track can earn its first vote before it enters the zone
     approach_preview_range_m: float | None = None
 
     def dashboard_zone(self):
@@ -86,7 +83,7 @@ class AlertDecisionEngine:
         far = self.cfg.max_range_m if max_range is None else max_range
         lateral = self.cfg.max_abs_lateral_m
         if lateral >= self.cfg.max_range_m:
-            # Keep the larger approach preview radial as well.
+            # use the wider radius for approach votes
             lateral = max(lateral, far)
         try:
             r = float(tr['distance_m'])
@@ -172,9 +169,7 @@ class AlertDecisionEngine:
         can_vote = good and self.good_streak >= c.min_consecutive_good_frames
         eligible = [tr for tr in in_zone if self._supported(tr) and
                     tr.get('status') == 'moving'] if can_vote else []
-        # Keep positive evidence for a short sliding window, rather than
-        # erasing every vote after a single missed cluster. Ineligible frames
-        # NEVER create votes. Expired votes cannot trigger a new alert.
+        # keep recent votes through a brief miss and only add votes from eligible frames
         next_votes = {}
         for tid, old in self.votes.items():
             history = deque(a for a in old if t - a <= c.vote_window_s)
@@ -185,14 +180,15 @@ class AlertDecisionEngine:
             for tr in eligible:
                 tid = int(tr['id'])
                 history = next_votes.setdefault(tid, deque())
-                # Don't count duplicate timestamps or the same frame twice.
+                # count each frame and timestamp once
                 if not history or t > history[-1] + 1e-5:
                     history.append(t)
         self.votes = next_votes if good else {}
-        verified = {tid for tid, votes in self.votes.items()
-                    if len(votes) >= c.moving_votes and
-                    t - votes[-1] < 0.11 and
-                    votes[-1] - votes[-2] <= MAX_VOTE_SEPARATION_S} if not ambiguous else set()
+        verified = {
+            tid for tid, votes in self.votes.items()
+            if len(votes) >= c.moving_votes and t - votes[-1] < 0.11
+            and (c.moving_votes == 1 or votes[-1] - votes[-2] <= MAX_VOTE_SEPARATION_S)
+        } if not ambiguous else set()
         verified = sorted(verified | self._crossing_votes(t, tracks, eligible, can_vote and not ambiguous))
         event = None
         triggered = False
@@ -210,7 +206,7 @@ class AlertDecisionEngine:
                 self.last_alert_ids = list(eligible_to_trigger)
                 for tid in eligible_to_trigger:
                     self.last_trigger_by_track[tid] = t
-                # Bound memory over many hours of operation.
+                # drop old per-track state
                 self.last_trigger_by_track = {
                     tid: stamp for tid, stamp in self.last_trigger_by_track.items()
                     if t - stamp <= max(30., c.same_track_retrigger_s)
@@ -223,9 +219,7 @@ class AlertDecisionEngine:
                 self.last_alert_t = t
                 triggered = True
                 event = 'ON'
-        # A *running* radar can briefly miss a cluster or a trustworthy ego
-        # fit without making the alert lamp flicker. This does not create any
-        # new pulse. The independent watchdog still clears STALE sensor data.
+        # hold the alert through a brief miss. the watchdog clears it if data goes stale
         if (self.active and (self.last_verified_t is None or
                             t - self.last_verified_t >= c.clear_hold_s)):
             self.active = False

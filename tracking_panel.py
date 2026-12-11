@@ -264,12 +264,10 @@ function render(raw,finalPoints,coastingTracks,minObjectRange,tentativePoints=[]
  for(const p of raw||[])if(p.length>=2)dot(b,p[0],p[1],palette.negative,3.2);
  for(const p of finalPoints||[])if(p.xyz&&p.xyz.length>=2)
    dot(a,p.xyz[0],p.xyz[1],p.display_state==='fresh_weak'?palette.weak:p.status==='moving'?palette.seed:palette.confirmed,4.4);
- // Fresh candidate points are visually separate and NEVER contribute to alerts.
+ // keep tentative points separate from confirmed objects
  for(const p of tentativePoints||[])if(p.xyz&&p.xyz.length>=2)
    dot(a,p.xyz[0],p.xyz[1],palette.tentative,3.3);
- // Old v12 age>0.25 cutoff is replaced by the configurable v14 display_state.
- // Predict ONLY recent confirmed IDs as a dashed ring; never invent radar
- // returns or count prediction as a fresh object or moving alert.
+ // show a dashed ring for recent predictions without plotting extra returns
  for(const tr of coastingTracks||[]){
    const x=Number(tr.lateral_m),y=Number(tr.forward_m),age=Number(tr.measurement_age_s);
    if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(age)||tr.display_state!=='predicted_only'||Math.abs(x)>XM||y<0||y>YM||Number(tr.distance_m)<minObjectRange)continue;
@@ -277,7 +275,7 @@ function render(raw,finalPoints,coastingTracks,minObjectRange,tentativePoints=[]
    a.beginPath();a.arc(xpx(x),ypx(y),12,0,Math.PI*2);a.stroke();a.setLineDash([]);
    a.fillStyle=palette.axis;a.font='11px system-ui';a.fillText('#'+tr.id+' predicted',xpx(x)+15,ypx(y)-9);
  }
- // Labels only for objects with at least one fresh associated point.
+ // label objects with real points in this frame
  const owners=new Map();
  for(const p of finalPoints||[])if(!owners.has(p.track_id))owners.set(p.track_id,[]);
  for(const p of finalPoints||[])owners.get(p.track_id).push(p.xyz);
@@ -298,7 +296,7 @@ function show(d){
  el('alert').className='panel alert '+(!decision?'waiting':active?'on':'off');
  el('alertLabel').textContent=decision?'ALERT '+(active?'ON':'OFF'):'ALERT —';
  el('alertReason').textContent=decision?(decision.reason||decision.state):'Waiting for processed radar frame';
- // Exactly matched frame: before and after must share o.frame_num.
+ // the before and after plots need the same frame
  const raw=o?o.frame_points:(d.points||[]),finalPoints=o?(o.object_points||[]):[],tentativePoints=o?(o.tentative_points||[]):[];
  el('frame').textContent=o?o.frame_num:(d.frame_num??'—');
  el('rawCount').textContent=raw.length;

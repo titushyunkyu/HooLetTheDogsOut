@@ -27,7 +27,7 @@ function drawAlertZone(chart, zone, palette, plotTop = 10) {
     ctx.ellipse(x(0), y(0), x(radius) - x(0), y(0) - y(radius), 0, Math.PI, 2 * Math.PI);
   }
 
-  // Shade the forward annulus, clipped only if tighter bounds are configured.
+  // shade the part of the range band where alerts can fire
   ctx.save();
   ctx.beginPath();
   ctx.rect(x(-lateral), y(plotTop), x(lateral) - x(-lateral), y(forward) - y(plotTop));
@@ -44,7 +44,7 @@ function drawAlertZone(chart, zone, palette, plotTop = 10) {
   ctx.fill('evenodd');
   ctx.restore();
 
-  // Show the full range arcs as references, including outside the corridor.
+  // draw the full range arcs for reference
   ctx.save();
   ctx.lineWidth = 1;
   ctx.setLineDash([5, 4]);

@@ -16,6 +16,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
 from offline_window_compensation import OfflineWindowCompensator
+from radar_uart import HEADER, decode_frame, packets_from_file
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,7 +35,7 @@ def discover(root: Path) -> dict[tuple[int,int],list[dict]]:
         m = PAT.match(folder.name)
         if not m or FAILED.search(folder.name):
             continue
-        # Avoid selecting a failed folder if it happens to be nested.
+        # skip captures inside failed run folders
         if any(FAILED.search(parent.name) for parent in folder.parents if parent != root.parent):
             continue
         r = REDO.search(folder.name)
@@ -56,7 +57,7 @@ def choose(options: list[dict], variant: str) -> dict | None:
         options = [o for o in options if o['redo'] > 0]
     if not options:
         return None
-    # Newer RExx and later date win, but print the selected folder for transparency.
+    # prefer the newest redo, then the newest date
     return sorted(options,key=lambda o:(o['redo'],o['date_key'],o['name']),reverse=True)[0]
 
 
@@ -111,35 +112,70 @@ def read_frames(folder: Path, max_frames=0):
                     continue
                 point_rows[fn].append((pi, nums))
                 times[fn] = t
-            except (ValueError, KeyError):
+            except (TypeError, ValueError, KeyError):
                 continue
+    expected_counts = {}
     fp = folder / 'frames.csv'
     if fp.exists():
         with fp.open(newline='', encoding='utf-8-sig') as f:
             for row in csv.DictReader(f):
                 try:
                     times[int(row['frame_num'])] = int(row['host_monotonic_ns']) / 1e9
-                except (ValueError, KeyError):
-                    pass
+                    expected_counts[int(row['frame_num'])] = int(row['num_points'])
+                except (TypeError, ValueError, KeyError):
+                    continue
+    selected = sorted(times.items())
+    if max_frames:
+        selected = selected[:max_frames]
     frames = []
-    for n, (fn, t) in enumerate(sorted(times.items())):
-        if max_frames and n >= max_frames:
-            break
+    incomplete = set()
+    for fn, t in selected:
         arr = point_rows.get(fn, [])
         arr.sort(key=lambda x: x[0])
-        # Preserve exact raw frame indices; validation prevents silent mismatch.
+        # point indices must still match the raw frame
         indices = [k for k, _ in arr]
-        if indices and indices != list(range(len(indices))):
-            raise ValueError(f'{folder} frame {fn}: point_index must be consecutive from 0; got {indices[:6]}')
+        if (indices != list(range(len(indices))) or
+                len(indices) != expected_counts.get(fn, len(indices))):
+            incomplete.add(fn)
         frames.append((t, fn, [p for _, p in arr]))
+    if incomplete:
+        restored = recover_points(folder / 'frames.bin', incomplete)
+        frames = [(t, fn, restored.get(fn, points)) for t, fn, points in frames
+                  if fn not in incomplete or fn in restored]
+        print(f'  recovered {len(restored)} frames from UART; '
+              f'skipped {len(incomplete) - len(restored)} incomplete frames', flush=True)
     if not frames:
-        raise ValueError(f'{folder}: no radar frames found')
+        raise ValueError(f'{folder.name} has no replayable radar frames')
     return frames
+
+
+def recover_points(path, frames):
+    """Read original packets when the point CSV is incomplete."""
+    if not path.is_file():
+        return {}
+    restored = {}
+    try:
+        for packet in packets_from_file(path):
+            if HEADER.unpack_from(packet)[4] not in frames:
+                continue
+            try:
+                frame, _, _, _, points = decode_frame(packet)
+            except ValueError:
+                continue
+            cloud = [p[:5] for p in points]
+            if not all(math.isfinite(v) for point in cloud for v in point):
+                continue
+            restored[frame] = cloud
+            if len(restored) == len(frames):
+                break
+    except ValueError as exc:
+        print(f'  stopped reading UART capture: {exc}', flush=True)
+    return restored
 
 def pose_at(imu, ts, max_age=.12):
     if not imu:
         return None
-    # Binary search in monotonic-ordered samples; no extrapolation beyond 120 ms.
+    # use a nearby sample if we cannot interpolate
     times = [s[0] for s in imu] if not isinstance(imu, IMUBuffer) else imu.ts
     k = bisect_left(times, ts)
     if k == 0:
@@ -173,7 +209,7 @@ def json_atomic(path: Path, content: dict):
             os.unlink(tmpname)
 
 def source_signature(folder: Path, mode, lookahead, window, max_frames):
-    files = [folder / 'points.csv', folder / 'frames.csv', folder / 'imu.csv',
+    files = [folder / 'points.csv', folder / 'frames.csv', folder / 'frames.bin', folder / 'imu.csv',
              Path(__file__), ROOT / 'offline_window_compensation.py', ROOT / 'ego_motion.py']
     signatures = []
     for p in files:
@@ -211,8 +247,7 @@ def build_cache(tid: int, folder: Path, cache_dir: Path, *, mode, lookahead, win
     t_offset = float(C.TIME_OFFSET_S) if C is not None else 0.
     processed = []
     win = deque(maxlen=window)
-    # Only IMU samples available at current incoming radar frame are exposed,
-    # corresponding to the online asynchronous processing contract.
+    # use the IMU samples that had arrived by this radar frame
     i = 0
     for t, fn, raw in frames:
         if mode == 'stationary-reference':
@@ -227,7 +262,7 @@ def build_cache(tid: int, folder: Path, cache_dir: Path, *, mode, lookahead, win
                 continue
             while i < len(imu) and imu[i][0] <= t:
                 i += 1
-            # Match the live worker's bounded 450-sample IMU history.
+            # same IMU history as live tracking
             samples = imu[max(0,i-450):i]
             outcome = compensator.compensate(win, samples)
             if outcome is None:
@@ -237,7 +272,7 @@ def build_cache(tid: int, folder: Path, cache_dir: Path, *, mode, lookahead, win
         if mode == 'stationary-reference':
             quat = [0.,0.,0.,1.]
         else:
-            # Live orientation lookup sees only recently received IMU samples.
+            # use the live tracker’s shorter pose history
             quat = pose_at(IMUBuffer(imu[max(0,i-100):i]), tt+t_offset)
         src = entry.get('src','none')
         vel = entry.get('v')

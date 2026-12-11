@@ -38,7 +38,7 @@ def extract_movers(points, entry, threshold_m_s=0.5, trusted_sources=('radar', '
     comp = entry.get('comp', []) if entry else []
     source = entry.get('src', 'none') if entry else 'none'
     trusted = source in trusted_sources
-    # Mirror live_doppler.process() which filters points at range <= 0.1 m.
+    # use the same minimum range as the Doppler fit
     valid = []
     for i, p in enumerate(points):
         if len(p) < 5:
@@ -46,8 +46,7 @@ def extract_movers(points, entry, threshold_m_s=0.5, trusted_sources=('radar', '
         if all(math.isfinite(float(x)) for x in p[:5]) and math.sqrt(sum(float(x)**2 for x in p[:3])) > 0.1:
             valid.append(i)
     if len(comp) != len(valid):
-        # Fail closed if upstream shape/order changed. Never silently associate
-        # a compensated Doppler with the wrong XYZ point.
+        # skip this frame if corrected Doppler no longer lines up with the raw points
         return MoverFrame([], [], [], threshold_m_s, raw_count, len(comp), 0,
                           False, f'compensation index mismatch: {len(comp)} vs {len(valid)}')
     selected, ids, records = [], [], []

@@ -40,8 +40,7 @@ def select_final_object_points(raw_points, compensated_records, tracks, include_
     accepted = []
     owned = set()
     for tr in tracks:
-        # A weak CONFIRMED track with REAL same-frame points belongs in the
-        # visualizer, even though it is NOT a verified moving target.
+        # confirmed tracks can show their current points even with weak motion evidence
         if not tr.get('confirmed') and not (include_tentative and
                 tr.get('display_state') == 'tentative_fresh'):
             continue
@@ -90,7 +89,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
         self.tracker = WorldObjectTracker(tracker_settings, assume_stationary=assume_stationary)
         self.alert = AlertDecisionEngine(alert_settings)
         self.alert_lock = threading.Lock()
-        self.on_alert_event = on_alert_event  # None for this release: NO actual motor drive.
+        self.on_alert_event = on_alert_event  # optional hook for alert events
         self.imu_history = deque(maxlen=100)
         self.imu_lock = threading.Lock()
         self.track_file = self.alert_file = self.events_file = None
@@ -180,8 +179,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
             entry['ms'] = round((time.perf_counter()-tick)*1000, 1)
             entry['compensation_mode'] = ('offline_fixed_lag_window' if self.compensation_mode == 'offline-window'
                                           else 'cached_fixed_lag')
-            # The base class's _add() drops per-point extra fields. Publish the
-            # exact entry here, preserving its source, uncertainty and frame id.
+            # publish the full entry so uncertainty and frame ID stay attached
             with self.lock:
                 self.seq += 1
                 entry['seq'] = self.seq
@@ -192,10 +190,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
                     f"{entry.get('offline_inlier_fraction', float('nan')):.3f}",
                     f"{entry['ms']:.2f}"] if v is not None else None)
         elif self.compensation_mode == 'stationary-reference':
-            # Controlled laboratory baseline ONLY: the antenna MUST be firmly
-            # stationary.  With v_sensor=0, corrected Doppler equals raw Doppler.
-            # Do not use this on a moving leash: it will mislabel stationary
-            # environmental objects as independently moving.
+            # fixed-radar bench mode treats raw Doppler as corrected
             valid = []
             for p in pts:
                 try:
@@ -214,7 +209,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
                 self.entries.append(entry)
             row = [f'{t:.6f}', fnum, 'still', True, '0','0','0',len(valid),'nan','0']
         else:
-            # Legacy real-time causal model, unchanged for A/B comparison.
+            # use the causal fit
             row = super().process(t, fnum, pts)
         return self._track_compensated_frame(t, fnum, pts, row)
 
@@ -224,25 +219,20 @@ class TrackingLiveDoppler(original.LiveDoppler):
         if latest is None:
             return row
         src, v = latest['src'], latest['v']
-        # The offline algorithm aligns radar frame timestamps to IMU time
-        # using the calibrated TIME_OFFSET_S (zero unless calibrated).
+        # align the radar capture time to the IMU clock
         pose_time = t + (float(self.C.TIME_OFFSET_S)
                          if self.C is not None and self.compensation_mode != 'causal'
                          else 0.0)
         quat = self._orientation_at(pose_time)
         if self.compensation_mode == 'stationary-reference' and quat is None:
-            # The stationary reference does not require an IMU pose; use an
-            # identity constant orientation only when this explicit mode is on.
+            # fixed-radar mode can run without an IMU pose
             quat = [0.,0.,0.,1.]
         threshold = (self.mover_threshold_m_s if self.mover_threshold_m_s is not None
                      else float(getattr(self.C, 'MOVER_MIN_SPEED', 0.5)))
-        # Never treat an unmatched entry, absent orientation, or stale/held ego
-        # estimate as trustworthy post-compensation mover evidence.
+        # motion evidence needs the matching frame, pose and a trusted ego fit
         same_frame = latest.get('frame_num', fnum) == fnum
         entry = latest if same_frame else None
-        # The original offline curve has an 'interp' source for frames filled
-        # by neighboring RANSAC anchors. It is legitimate evidence when its
-        # covariance is reasonable, unlike causal 'held' (blind reuse).
+        # trust interpolated fits when nearby anchors give low uncertainty
         allowed = ('radar', 'still', 'interp') if self.compensation_mode in ('offline-window','cached-lag') \
                   else ('radar', 'still')
         sigma = float(latest.get('sigma_max_m_s', 0.))
@@ -253,9 +243,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
                                 quat is not None and self.C is not None and v is not None
                                 else ())
         trusted = bool(movers.trusted and quat is not None and self.C is not None)
-        # In hybrid mode, DBSCAN receives ALL valid compensated XYZ points.
-        # The is_mover subset is preserved as motion-seed indices; no new
-        # track may be born without spatially coherent, repeated motion seeds.
+        # hybrid clustering uses all points for shape and moving seeds for track birth
         if self.cluster_input == 'hybrid' and trusted:
             spatial = [(r['x_m'], r['y_m'], r['z_m'], r['doppler_comp_m_s'],
                         float(pts[r['point_index']][4])) for r in movers.records]
@@ -306,15 +294,13 @@ class TrackingLiveDoppler(original.LiveDoppler):
                 int(trusted), movers.reason, threshold])
         tracks['doppler_status'] = src
         tracks['imu_pose_available'] = quat is not None
-        # A matched point is always from THIS tracker frame, not from the
-        # asynchronously-updated raw radar /api/latest 'points' value.
+        # plot points from the actual frame the tracker processed
         tracks['frame_points'] = [[round(float(v), 3) for v in p[:5]] for p in pts]
         tracks['compensation_debug_points'] = movers.records
         tracks['object_points'] = select_final_object_points(
             pts, movers.records, tracks['tracks'],
             include_nonmoving=self.cluster_input == 'hybrid')
-        # Candidate points are genuine current-frame returns, but not verified
-        # objects. Keep them SEPARATE from confirmed object_points / alert logic.
+        # show tentative points in their own layer
         tracks['tentative_points'] = select_final_object_points(
             pts, movers.records,
             [tr for tr in tracks['tracks'] if not tr.get('confirmed') and
@@ -424,13 +410,13 @@ class TrackingLiveDoppler(original.LiveDoppler):
                 self.events_log.writerow([
                     'host_time_utc','host_monotonic_s','frame_num','event','reason','moving_track_ids'])
                 super().run(stop)
-                # Force output low on shutdown. Publish while files still open.
+                # clear the alert while the recording files are still open
                 with self.alert_lock:
                     if self.alert.last_t is not None:
                         d = self.alert.expire(self.alert.last_t + self.alert.cfg.stale_timeout_s + 0.001)
                         if d:
                             self._publish(d)
-                    # Prevent the watchdog from writing to files while they close.
+                    # detach the logs before the watchdog can write again
                     self.alert_log = self.events_log = None
                     self.alert_file = self.events_file = None
                     self.comp_file = self.comp_status_file = None

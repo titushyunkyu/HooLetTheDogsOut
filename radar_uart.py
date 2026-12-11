@@ -22,7 +22,7 @@ def send_configuration(cli, config_path):
     if not commands or not any(s.split()[0] == "sensorStart" for s in commands):
         raise ValueError("Configuration must contain a sensorStart command")
 
-    # Give the bootloader/application prompt a moment to settle after reset.
+    # give the CLI time to come up after reset
     time.sleep(0.5)
     cli.reset_input_buffer()
     for command in commands:
@@ -81,9 +81,7 @@ def decode_frame(packet):
             pointcloud.extend(decode_point_cloud(packet[pos:pos + payload_len]))
             saw_cloud = True
         pos += payload_len
-    # TI 3D People Tracking pads each full frame to a multiple of 32 bytes.
-    # TI's own parseStandardFrame() checks the *length*, not the pad contents.
-    # Those trailing pad bytes do NOT have to be zero; do not reject them.
+    # TI pads frames to 32 bytes and the padding can contain nonzero bytes
     expected_length = 32 * math.ceil(pos / 32)
     if len(packet) != expected_length:
         raise ValueError(
@@ -106,12 +104,12 @@ def packets_from_serial(port, stop_at=None):
     while True:
         if stop_at is not None and time.monotonic() >= stop_at:
             return
-        # Read bytes that are ready now, rather than waiting to fill 4096 bytes.
+        # read whatever has arrived so far
         buffer.extend(port.read(port.in_waiting or 1))
         while True:
             index = buffer.find(MAGIC)
             if index == -1:
-                del buffer[:-7]  # retain potential partial magic word
+                del buffer[:-7]  # keep bytes that might start the next magic word
                 break
             if index:
                 del buffer[:index]

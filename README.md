@@ -51,9 +51,9 @@ Play a campaign run in the six-stage pipeline with its case and repetition numbe
 .venv/bin/python ReplayPipeline_v1/replay_pipeline.py --case 42 --run 1 --open
 ```
 
-Use `--list` to find available runs. The [campaign plan](campaign_data/plan.json) describes the scenarios, and the [manifest](campaign_data/test_manifest.csv) maps cases and repetitions to recording folders.
+Use `--list` to find available runs. Fixed-radar campaign runs with missing or unreadable IMU data use the stationary reference by default. The [campaign plan](campaign_data/plan.json) describes the scenarios, and the [manifest](campaign_data/test_manifest.csv) maps cases and repetitions to recording folders.
 
 ## Recordings
 
 - The two MP4s show 3D radar point-cloud recordings from campaign runs [C41R01](videos/C41R01_3d.mp4) and [C45R01](videos/C45R01_3d.mp4).
-- [Campaign captures](campaign_data/) and [sessions](sessions/) contain original UART frames, point and frame CSVs, IMU samples where available, and capture settings. Earlier bench sessions are preserved as data evidence. The final `detect_*` sessions and `dog_still_run3` use the current capture format.
+- [Campaign captures](campaign_data/) and [sessions](sessions/) contain original UART frames, point and frame CSVs, IMU samples where available, and capture settings. Earlier bench sessions are preserved as data evidence. The final `detect_*` sessions and `dog_still_run3` use the current capture format. The `detect_bico_2` and `detect_sandy_corner_2` attempts contain IMU samples only. For radar replay, use `detect_bico_3` and `detect_sandy_corner_3`.
