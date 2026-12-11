@@ -4,9 +4,11 @@ This University of Virginia ECE capstone prototype uses a TI AWR6843AOPEVM radar
 
 ## Repository structure
 
-- `src/` holds the radar, motion compensation, tracking, and alert code. `src/pi_radar_imu_tracking.py` runs live capture and tracking on the Pi using `radar_aop_8m.cfg`.
-- `src/dashboard/` holds the live dashboard, live pipeline diagnostics, and offline player.
-- `src/replay.py` opens saved sessions in either view. `src/replay_pipeline/` reads recordings and exports the standalone pipeline player.
+- `src/pi_radar_imu_tracking.py` runs live capture and tracking on the Pi. `src/radar_uart.py` sends the radar config and decodes incoming packets.
+- `src/tracking_live_doppler.py` ties motion correction, tracking, and alerts together. `src/ego_motion.py` estimates the radar’s own motion, and `src/offline_window_compensation.py` uses a short window of frames to correct Doppler.
+- `src/object_tracker.py` clusters points and keeps track IDs across frames. `src/alert_logic.py` decides when a moving track should trigger a warning.
+- `src/replay.py` opens saved sessions. In `src/replay_pipeline/`, `sources.py` lines up radar and IMU samples and `export.py` builds the standalone HTML replay.
+- `src/dashboard/` contains the tracking view (`tracking_panel.py`), live pipeline diagnostics (`pipeline_diagnostic_panel.py`), and offline pipeline player (`player.html`).
 - `sessions/` and `campaign_data/` hold the raw captures. `videos/` holds the two radar point-cloud videos.
 - `requirements.txt` lists the replay dependencies. `requirements-tracking.txt` adds the Pi sensor libraries.
 
