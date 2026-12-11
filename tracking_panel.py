@@ -458,5 +458,5 @@ def build_live_dashboard(*, replay_data=None):
 
 
 def add_to_html(_old_html):
-    """Compatibility with earlier tests/callers; v8 replaces the old page."""
+    """Return the dashboard for callers using the original helper."""
     return build_live_dashboard()

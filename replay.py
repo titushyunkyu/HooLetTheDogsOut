@@ -242,7 +242,7 @@ def main(argv=None):
         recorded = json.loads(metadata.read_text(encoding='utf-8')) if metadata.is_file() else {}
         if args.view == 'live':
             return play_live(session, args.speed, recorded)
-        from ReplayPipeline_v1.replay_pipeline import main as play_pipeline
+        from replay_pipeline.export import main as play_pipeline
 
         out = ROOT / 'replays'
         options = ['--folder', str(session), '--out', str(out),

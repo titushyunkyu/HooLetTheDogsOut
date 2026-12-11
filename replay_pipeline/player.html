@@ -351,7 +351,7 @@
       if (!Array.isArray(data.frames) || !data.frames.length) throw new Error('Empty recording');
     } catch {
       const error = get('replay-error');
-      error.textContent = 'No replay frames are available. Open a replay exported by replay_pipeline.py.';
+      error.textContent = 'No replay frames are available. Open an HTML file exported by the replay command.';
       error.hidden = false;
       return;
     }

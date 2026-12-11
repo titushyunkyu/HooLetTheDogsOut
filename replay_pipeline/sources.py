@@ -20,7 +20,7 @@ from radar_uart import HEADER, decode_frame, packets_from_file
 
 
 ROOT = Path(__file__).resolve().parent.parent
-CACHE_VERSION = 'v1.0'
+CACHE_FORMAT = 'pipeline_compensation_cache'
 PAT = re.compile(r'^C(?P<case>\d{1,2})R(?P<run>\d{1,2})(?:_|$)', re.I)
 REDO = re.compile(r'(?:^|_)REDO(?P<revision>\d+)(?:_|$)', re.I)
 DATE = re.compile(r'_(\d{8})(?:_|$)')
@@ -216,7 +216,7 @@ def source_signature(folder: Path, mode, lookahead, window, max_frames):
         if p.exists():
             st = p.stat()
             signatures.append([str(p.resolve()),st.st_size,st.st_mtime_ns])
-    return hashlib.sha256(json.dumps([CACHE_VERSION,mode,lookahead,window,max_frames,signatures]).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([CACHE_FORMAT,mode,lookahead,window,max_frames,signatures]).encode()).hexdigest()
 
 def build_cache(tid: int, folder: Path, cache_dir: Path, *, mode, lookahead, window, max_frames,
                 force=False):
@@ -282,7 +282,7 @@ def build_cache(tid: int, folder: Path, cache_dir: Path, *, mode, lookahead, win
                           'quat':quat,'sigma':sigma})
         if len(processed) % 120 == 0:
             print(f'    ... {len(processed)} compensated target frames', flush=True)
-    data = {'format':'tracking_sweep_compensation_cache_v1', 'trial_id':tid,
+    data = {'format':CACHE_FORMAT, 'trial_id':tid,
             'source_signature':sig, 'source_folder':str(folder), 'mode':mode,
             'frames':processed, 'recording_start_t':frames[0][0], 'total_source_frames':len(frames),
             'imu_samples':len(imu)}

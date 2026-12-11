@@ -2,6 +2,15 @@
 
 This University of Virginia ECE capstone prototype uses a TI AWR6843AOPEVM radar, Raspberry Pi 5, and BNO085 IMU to track independently moving objects ahead of a dog walker. It compensates for the walker’s motion, clusters radar returns, and tracks objects with a Kalman filter. The dashboard shows when the software would issue a warning.
 
+## Repository structure
+
+- `pi_radar_imu_tracking.py` runs live capture and tracking on the Pi. `radar_uart.py` reads the radar, and `radar_aop_8m.cfg` configures it.
+- `tracking_live_doppler.py` and `ego_motion.py` correct for the radar's own movement. `object_tracker.py` follows objects, and `alert_logic.py` decides when to warn.
+- `tracking_panel.py` and `pipeline_diagnostic_panel.py` render the dashboard and live pipeline views.
+- `replay.py` opens saved sessions in either view. `replay_pipeline/` reads the recordings and builds the standalone pipeline player.
+- `sessions/` and `campaign_data/` hold the raw captures. `videos/` holds the two radar point-cloud videos.
+- `requirements.txt` lists the replay dependencies. `requirements-tracking.txt` adds the Pi sensor libraries.
+
 ## Set up Python
 
 Run commands from the repository root with Python 3.11 or newer. For offline replay on macOS or Linux:
@@ -22,7 +31,7 @@ Run this command on the Pi. Replace the example serial device paths with the Enh
 ```bash
 .venv/bin/python pi_radar_imu_tracking.py \
   --cli /dev/ttyUSB0 --data /dev/ttyUSB1 \
-  --cfg config04_AOP_8m.cfg --duration 0 --imu --imu-hz 25 \
+  --cfg radar_aop_8m.cfg --duration 0 --imu --imu-hz 25 \
   --compensation-mode cached-lag --cluster-input hybrid \
   --mover-threshold 0.35 --min-object-range-m 3.5
 ```
@@ -48,7 +57,7 @@ The live dashboard starts playback automatically. The six-stage pipeline player 
 Play a campaign run in the six-stage pipeline with its case and repetition numbers:
 
 ```bash
-.venv/bin/python ReplayPipeline_v1/replay_pipeline.py --case 42 --run 1 --open
+.venv/bin/python -m replay_pipeline.export --case 42 --run 1 --open
 ```
 
 Use `--list` to find available runs. Fixed-radar campaign runs with missing or unreadable IMU data use the stationary reference by default. The [campaign plan](campaign_data/plan.json) describes the scenarios, and the [manifest](campaign_data/test_manifest.csv) maps cases and repetitions to recording folders.

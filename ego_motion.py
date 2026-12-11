@@ -133,7 +133,7 @@ def robust_fit(U, d, w, v_pred=None):
 
     Every stationary object obeys d_i = -u_i . v. Movers break the rule, so RANSAC
     tries velocities from random 3-point samples and keeps the one the static scene
-    agrees with best. Changes from v1:
+    agrees with best. The fit uses:
       * MSAC score: sum of min(residual^2, thr^2) instead of an inlier count, so a
         candidate that fits its inliers tightly beats one that barely scrapes them in
       * adaptive number of tries (stops once it is RANSAC_CONF sure)

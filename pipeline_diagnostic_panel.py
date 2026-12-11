@@ -1,8 +1,4 @@
-"""Optional live-only diagnostic page for v8 detection. Serves /debug.
-
-Display only: the tracker, alert decisions, radar config, and disk-recording mode
-are unchanged. All plotted stages share one processed radar frame.
-"""
+"""Show all live pipeline stages for the same radar frame at /debug."""
 
 from dashboard_rendering import embed_dashboard_assets
 
@@ -32,7 +28,7 @@ a{color:#9bceff}.summary{border:1px solid #365268;border-radius:11px;padding:12p
  <div class="panel"><h2>2 · Compensated Doppler</h2><p>Same XYZ points; gray = fails is_mover, orange = passes. Compensation changes velocity, not XYZ.</p><canvas id="comp" width="620" height="347"></canvas></div>
  <div class="panel"><h2>3 · Compensated moving seeds</h2><p>Orange points provide motion evidence; hybrid mode also retains gray compensated points for spatial clustering.</p><canvas id="mover" width="620" height="347"></canvas></div>
  <div class="panel"><h2>4 · DBSCAN cluster candidates</h2><p>Colored: spatial cluster points (including slow-Doppler members). Hollow: motion seeds. Birth still requires repeated motion seeds.</p><canvas id="dbscan" width="620" height="347"></canvas></div>
- <div class="panel"><h2>5 · Track association</h2><p>Fresh points owned by active tracks. Track IDs are shown: Hungarian pooled, v13 recovery, and v14 guided current-frame associations may appear.</p><canvas id="assigned" width="620" height="347"></canvas></div>
+ <div class="panel"><h2>5 · Track association</h2><p>Fresh points assigned to active tracks. Labels show the track ID and how the points were matched.</p><canvas id="assigned" width="620" height="347"></canvas></div>
  <div class="panel"><h2>6 · Kalman filter estimates</h2><p>Predicted/updated track center positions (not additional radar returns). Hollow rings indicate coasting or weak tracks.</p><canvas id="kalman" width="620" height="347"></canvas></div>
  <div class="panel"><h2>7 · Final tracked objects</h2><p>Teal supported; yellow weak/recovered; orange verified moving; blue tentative (not alert eligible).</p><canvas id="final" width="620" height="347"></canvas></div>
  <div class="panel"><h2>How to interpret</h2><p>Where the counts fall tells you which part of the pipeline to investigate.</p>

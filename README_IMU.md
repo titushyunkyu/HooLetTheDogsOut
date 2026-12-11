@@ -1,6 +1,6 @@
 # Raspberry Pi and sensor setup
 
-The live program uses a Raspberry Pi 5, a BNO085 breakout, and a TI AWR6843AOPEVM running TI 3D People Tracking firmware. For a radar that needs flashing, use the bundled [3D People Tracking firmware](3D_People_Tracking/prebuilt_binaries/3D_people_track_6843_demo.bin) for the 6843 with TI UniFlash. Live tracking loads [the project’s radar configuration](config04_AOP_8m.cfg) over the Enhanced CLI port.
+The live program uses a Raspberry Pi 5, a BNO085 breakout, and a TI AWR6843AOPEVM running TI 3D People Tracking firmware. For a radar that needs flashing, use the bundled [3D People Tracking firmware](3D_People_Tracking/prebuilt_binaries/3D_people_track_6843_demo.bin) for the 6843 with TI UniFlash. Live tracking loads [the project’s radar configuration](radar_aop_8m.cfg) over the Enhanced CLI port.
 
 ## Wire the IMU
 

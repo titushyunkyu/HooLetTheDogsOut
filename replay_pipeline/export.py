@@ -18,7 +18,7 @@ ROOT = HERE.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from ReplayPipeline_v1.replay_sources import (  # noqa: E402
+from replay_pipeline.sources import (  # noqa: E402
     STATIONARY_RADAR_CASES, build_cache, choose, discover, read_imu, source_signature,
 )
 from object_tracker import (TrackerSettings, WorldObjectTracker,
@@ -283,9 +283,9 @@ def main(argv=None):
     ap.add_argument('--strict-tracking',action='store_true')
     ap.add_argument('--confirm-trajectory-motion',action='store_true')
     ap.add_argument('--no-kalman-guided-recovery',action='store_true',
-                    help='A/B baseline: disable v14 Kalman-neighborhood reacquisition')
+                    help='Disable Kalman-guided recovery')
     ap.add_argument('--no-tentative-guided-recovery',action='store_true',
-                    help='A/B v14 baseline: keep confirmed recovery, disable v15 tentative ROIs')
+                    help='Disable Kalman-guided recovery for tentative tracks')
     ap.add_argument('--config-file',type=Path,help='Sweep ranked_configs_all_runs.csv')
     ap.add_argument('--config-id',type=int,help='Configuration ID in the ranked CSV; 0 for baseline')
     ap.add_argument('--max-frames',type=int,default=0,help='Limit source frames for quick test')

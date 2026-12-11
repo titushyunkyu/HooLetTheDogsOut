@@ -1,14 +1,7 @@
-"""Pi 5: TI 3D People Tracking + BNO085 + experimental host object tracker.
+"""Capture TI radar and BNO085 IMU data and run the live tracker on the Pi.
 
-- Radar remains on its existing TI firmware; NO dog classifier or ML here. Live
-  ego-motion compensation comes from the existing live_doppler.py, and the new
-  custom tracker runs separately inside its processing worker.
-- Radar/IMU measurements use time.monotonic_ns() on the SAME Raspberry Pi.
-- Host-receipt timestamps are NOT sensor measurement timestamps (USB/I2C delays apply).
-- Depends on existing dog_radar_point_logger_v2.py, radar_live_dashboard.py,
-  live_doppler.py, test_compensate/compensate.py and new tracking_*.py modules.
-
-Tested by syntax and a simulated dashboard; physical Pi, radar, and BNO085 unverified.
+Both sensors use the Pi's monotonic clock. Timestamps reflect arrival over USB
+or I2C.
 """
 import argparse
 import math
@@ -261,9 +254,9 @@ def add_tracking_arguments(ap):
     ap.add_argument('--confirm-trajectory-motion', action='store_true',
                     help='EXPERIMENTAL: require centroid translation consistent with compensated Doppler before moving-track status; may miss small dogs')
     ap.add_argument('--no-kalman-guided-recovery', action='store_true',
-                    help='A/B baseline: disable v14 Kalman-neighborhood recovery (keeps v13 cluster reacquisition)')
+                    help='Disable Kalman-guided recovery and keep cluster-based reacquisition')
     ap.add_argument('--no-tentative-guided-recovery', action='store_true',
-                    help='A/B v14 baseline: keep confirmed Kalman recovery but disable v15 tentative ROI support')
+                    help='Disable Kalman-guided recovery for tentative tracks')
     ap.add_argument('--strict-tracking', action='store_true',
                     help='High-specificity lab preset: multi-frame cluster birth and Doppler-only motion; may miss small or lateral targets')
 
@@ -306,7 +299,7 @@ def main():
     ap = argparse.ArgumentParser(description='Live radar + compensated moving-object tracking on Pi 5')
     ap.add_argument('--cli', required=True, help='Enhanced USB serial path')
     ap.add_argument('--data', required=True, help='Standard USB serial path')
-    ap.add_argument('--cfg', required=True, help='Previously tested config04 .cfg')
+    ap.add_argument('--cfg', required=True, help='Radar configuration file, such as radar_aop_8m.cfg')
     ap.add_argument('--out', default=None, help='Output directory; used only with --record')
     ap.add_argument('--record', action='store_true', help='Opt IN to saving binary/CSV/session logs; default is no disk recording')
     ap.add_argument('--label', default='pi_radar_imu')
@@ -383,7 +376,7 @@ def main():
     global LIVE
     print('KALMAN GUIDED RECOVERY:', 'OFF (baseline)' if args.no_kalman_guided_recovery else
           'ON (confirmed and tentative point recovery; no new motion votes)', flush=True)
-    print('TENTATIVE GUIDED RECOVERY:', 'OFF (v14-style)' if args.no_tentative_guided_recovery
+    print('TENTATIVE GUIDED RECOVERY:', 'OFF' if args.no_tentative_guided_recovery
           else 'ON (visual support only, no track confirmation or alerts)',flush=True)
     if args.strict_tracking:
         print('STRICT post-comp mover mode: more repeated filtered points required; may miss distant dogs.', flush=True)
