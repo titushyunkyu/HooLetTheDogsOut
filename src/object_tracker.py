@@ -209,6 +209,7 @@ class Track:
 
     def correct(self, candidate, t, settings):
         z = candidate['pos']
+        # we measure position, and the filter updates velocity from that too
         H = np.zeros((3, 6)); H[:3, :3] = np.eye(3)
         R = np.eye(3) * (0.12**2 + min(candidate['spread'], 1.0)**2 / 3)
         innov = z - H @ self.x  # measured position minus prediction
@@ -474,6 +475,7 @@ class WorldObjectTracker:
                 self.last_reset = f'extended unverified ego-motion gap at frame {frame_num}'
             self.quality_gap_start = None
         self.was_quality = quality
+        # move the radar origin before putting this frame's points in world coordinates
         if quality:
             self.pos_world += (self.yaw_align.apply(v) if self.yaw_align is not None else v) * dt
         xyz = np.asarray([p[:3] for p in points], float).reshape(-1, 3)
@@ -524,6 +526,7 @@ class WorldObjectTracker:
             self.history.append((t, frame_num, xyz, residual, original_indices, moving_mask))
         while self.history and t - self.history[0][0] > cfg.history_s:
             self.history.popleft()
+        # bring the old tracks up to this frame before matching
         for tr in self.tracks:
             tr.predict(t)
             tr.missed_updates += 1
@@ -620,6 +623,7 @@ class WorldObjectTracker:
         matches_recovered = 0
         gated_pairs = 0
         track_count_preassignment = len(self.tracks)
+        # pick the best set of track-to-cluster matches together
         if self.tracks and candidates:
             cost = np.asarray([[tr.match_cost(ob, cfg) for ob in candidates]
                                for tr in self.tracks])
@@ -739,6 +743,7 @@ class WorldObjectTracker:
                 tr.correct(ob, t, cfg)
                 claimed.update(ob['point_indices'])
                 tentative_matches += 1
+        # only start a new ID from a qualified cluster nobody matched
         births = 0
         for j, ob in enumerate(candidates):
             if j in matched_obs or births >= cfg.max_new_tracks_per_frame:

@@ -378,6 +378,7 @@ def run_pipeline(pts, imu, R_ir, rows, fnums, t_frame, w_all):
     frames = build_frames(pts, imu, R_yaw, R_ir, rows, fnums, t_frame, w_all)
     add_imu_velocity(frames, imu, R_yaw)
 
+    # fit the frames first, then smooth the velocity across the window
     fit_frames(frames)
     A1 = run_curve(frames, FUSE_ACCEL)
 
@@ -391,6 +392,7 @@ def run_pipeline(pts, imu, R_ir, rows, fnums, t_frame, w_all):
             break
         n_over = k
 
+    # integrate the final velocity to get the radar path
     tf = np.array([f["t"] for f in frames])
     Vf = np.array([f["v"] for f in frames]).reshape(-1, 3)
     pos = np.zeros_like(Vf)

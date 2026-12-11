@@ -392,6 +392,7 @@ def main():
               f'Expected buffering ~{55*args.comp_lookahead_frames} ms plus compute time; '
               'alert still fails closed when capture-to-process exceeds 250 ms.', flush=True)
     print('RECORDING:', ('enabled -> '+str(output)) if output is not None else 'OFF (memory only)', flush=True)
+    # let the radar and IMU keep reading while the tracker works
     LIVE = build_tracker(args, shared, output)
     processing_thread = threading.Thread(target=LIVE.run, args=(stop,), daemon=True)
     processing_thread.start()
@@ -419,7 +420,7 @@ def main():
                 server.handle_request()
             else:
                 stop.wait(0.1)
-            LIVE.watchdog()
+            LIVE.watchdog()  # clear stale alerts even in headless mode
     except KeyboardInterrupt:
         print('Stopping...', flush=True)
     finally:

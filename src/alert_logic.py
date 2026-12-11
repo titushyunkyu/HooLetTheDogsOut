@@ -147,6 +147,7 @@ class AlertDecisionEngine:
         tracks = result.get('tracks') or []
         in_zone = [tr for tr in tracks if self._in_zone(tr)]
         presence = any(self._supported(tr) for tr in in_zone)
+        # wait for a few good frames in a row before taking new votes
         can_vote = good and self.good_streak >= c.min_consecutive_good_frames
         eligible = [tr for tr in in_zone if self._supported(tr) and
                     tr.get('status') == 'moving'] if can_vote else []
@@ -175,6 +176,7 @@ class AlertDecisionEngine:
         if verified:
             self.last_verified_ids = list(verified)
             self.last_verified_t = t
+            # check both the per-track and overall cooldown before another pulse
             eligible_to_trigger = [tid for tid in verified if
                 t - self.last_trigger_by_track.get(tid, float('-inf'))
                 >= c.same_track_retrigger_s]

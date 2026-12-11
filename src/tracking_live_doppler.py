@@ -143,6 +143,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
     def process(self, t, fnum, pts):
         """Process a frame. In window mode the tracker and plots use the same delayed frame."""
         if self.compensation_mode in ('offline-window', 'cached-lag'):
+            # wait for a full window before fitting the older frame
             self._delayed_frames.append((t, fnum, pts))
             if len(self._delayed_frames) < self.comp_window_frames:
                 return None
@@ -151,6 +152,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
                     lookahead_frames=self.comp_lookahead_frames,
                     window_frames=self.comp_window_frames,
                     cached=self.compensation_mode == 'cached-lag')
+            # copy the samples so the fit doesn't hold up new IMU reads
             with self.imu_lock:
                 samples = list(self._imu_full_history)
             tick = time.perf_counter()
@@ -214,6 +216,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
         allowed = ('radar', 'still', 'interp') if self.compensation_mode in ('offline-window','cached-lag') \
                   else ('radar', 'still')
         sigma = float(latest.get('sigma_max_m_s', 0.))  # uncertainty on the worst axis
+        # a noisy fit can still be logged, but its points can't count as movers
         if self.compensation_mode in ('offline-window','cached-lag') and (not math.isfinite(sigma) or sigma > 0.50):
             allowed = ()
         movers = extract_movers(pts, entry, threshold_m_s=threshold,
@@ -230,6 +233,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
             spatial, point_ids = [], []
         else:
             spatial, point_ids = movers.points, movers.indices
+        # even a bad fit goes through here so old tracks can coast
         tracks = self.tracker.update(
             t, fnum, spatial, quat=quat, ego_velocity=v,
             ego_source=src if trusted and v is not None else 'none',

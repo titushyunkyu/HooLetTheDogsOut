@@ -122,6 +122,7 @@ class LiveDoppler:
             wf = np.concatenate([w, self.prev[3]])
         self.prev = (t, U, d, w)
 
+        # if the new fit fails, reuse the previous one only while it's fresh
         recent = self.last_good is not None and t - self.last_good[0] <= C.MAX_GAP_S
         frac = float('nan')
         if still:

@@ -218,6 +218,7 @@ def build_cache(tid: int, folder: Path, cache_dir: Path, *, mode, lookahead, win
     cache_dir.mkdir(parents=True, exist_ok=True)
     path = cache_dir / f'trial_{tid:02d}_{mode}.json'
     sig = source_signature(folder, mode, lookahead, window, max_frames)
+    # tracker settings can change without redoing the motion fit
     if not force and path.exists():
         try:
             data = json.loads(path.read_text(encoding='utf-8'))

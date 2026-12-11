@@ -146,6 +146,7 @@ def play_live(session, speed, recorded):
         raise ValueError(f'{session.name} has no replayable radar frames')
     imu_path = session / 'imu.csv'
     imu = imu_samples(imu_path) if imu_path.is_file() else ()
+    # feed both sensors back to the live tracker in timestamp order
     events = heapq.merge(imu, chain((first_radar,), radar), key=lambda event: event[0])
     first = next(events)
 
@@ -174,6 +175,7 @@ def play_live(session, speed, recorded):
         for ns, kind, values in chain((first,), events):
             event_time = ns / 1e9
             elapsed = event_time - origin
+            # replay the watchdog timeout if this gap is long enough
             if live.alert.last_t is not None:
                 stale_at = live.alert.last_t + live.alert.cfg.stale_timeout_s + 0.000001
                 if stale_at <= event_time:

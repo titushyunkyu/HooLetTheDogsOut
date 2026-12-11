@@ -174,6 +174,7 @@ def export_frames(cache, args, params):
                               motion_gate_birth=args.cluster_input=='hybrid')
         decision=alerts.update(ts,fn,result,imu_pose_available=f['quat'] is not None,
                                capture_to_process_s=0.0)
+        # pull out what each panel needs from this frame
         raw_points=[[finite(p[0]),finite(p[1]),finite(p[3]),finite(p[4]),finite(p[2])]
                     for p in raw]
         comp_records=[[int(p['point_index']),finite(p['doppler_comp_m_s']),
