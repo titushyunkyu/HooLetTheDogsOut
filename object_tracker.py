@@ -1,13 +1,4 @@
-"""Lightweight radar point-cloud object tracker (DBSCAN + Hungarian + Kalman).
-
-A *candidate* is a persistent spatial cluster, NOT a dog classification.
-A *moving* label requires independent motion evidence AND reliable ego estimates.
-Inputs are radar [x,y,z,doppler,snr,...] and a time-aligned IMU quaternion and
-radar-ego velocity in IMU world coordinates. The radar and IMU must be rigidly
-attached. Clustering is from the point cloud, independent of TI GTRACK outputs.
-
-The default thresholds are engineering STARTING VALUES, not validated dog metrics.
-"""
+"""Cluster radar points and track them with Hungarian matching and a Kalman filter."""
 from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
@@ -19,7 +10,7 @@ from scipy.optimize import linear_sum_assignment
 from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 
-# same 180° mount as ego_motion.py
+# keep this mount in sync with ego_motion.py
 R_IMU_FROM_RADAR = np.diag([-1., -1., 1.])
 
 
@@ -28,11 +19,11 @@ class TrackerSettings:
     eps_m: float = 0.42
     min_points: int = 5
     min_distinct_frames: int = 2
-    min_current_cluster_points: int = 3  # current returns, even when frames are pooled
-    min_fresh_points_for_object: int = 7  # smaller clusters stay tentative
-    min_strong_observations: int = 3  # strong returns from separate frames
+    min_current_cluster_points: int = 3
+    min_fresh_points_for_object: int = 7
+    min_strong_observations: int = 3
     support_window_s: float = 0.40
-    min_trajectory_points: int = 7  # trajectory-only motion needs a denser cluster
+    min_trajectory_points: int = 7
     min_trajectory_observations: int = 5
     trajectory_window_s: float = 0.45
     min_trajectory_span_s: float = 0.24
@@ -44,7 +35,7 @@ class TrackerSettings:
     max_range_m: float = 8.0
     min_forward_m: float = 0.10
     max_lateral_m: float = 5.0
-    max_z_abs_m: float = 3.5  # height relative to the radar
+    max_z_abs_m: float = 3.5  # relative to the radar
     gate_m: float = 0.80
     lost_timeout_s: float = 0.80
     confirm_hits: int = 5
@@ -54,38 +45,34 @@ class TrackerSettings:
     moving_min_age_s: float = 0.16
     moving_min_good_hits: int = 3
     min_displacement_m: float = 0.22
-    # cap the Kalman speed to reject bad jumps
     maximum_plausible_speed_m_s: float = 5.0
     max_cluster_spread_m: float = 0.65  # 80th-percentile radius
-    max_new_tracks_per_frame: int = 2  # cap new IDs when clutter spikes
+    max_new_tracks_per_frame: int = 2
     max_active_tracks: int = 16
     duplicate_distance_m: float = 0.30
-    short_quality_gap_s: float = 0.35  # keep IDs during a short ego-motion gap
-    max_radial_mad_m_s: float = 0.25  # signed Doppler agreement
+    short_quality_gap_s: float = 0.35
+    max_radial_mad_m_s: float = 0.25
     min_radial_consensus: float = 0.75
-    # a new track needs enough points now and support from earlier frames
     birth_min_current_points: int = 7
     birth_min_supported_frames: int = 3
     birth_min_points_per_frame: int = 3
-    # strict mode requires Doppler, which can miss sideways motion
+    # Doppler-only can miss someone moving across us
     require_doppler_for_motion: bool = False
-    # slow points fill out the shape, and motion seeds let a new track start
+    # slow points fill out the shape, seeds tell us it's moving
     hybrid_min_mover_points: int = 3
     hybrid_min_mover_fraction: float = 0.20
     hybrid_min_mover_frames: int = 2
-    # optional centroid-motion check to reject glints on static objects
     require_motion_displacement: bool = False
     motion_displacement_min_m: float = 0.055
     motion_displacement_span_s: float = 0.12
     motion_displacement_max_rms_m: float = 0.14
-    # use a compact single-frame cluster to hold an existing ID through a short gap
+    # let a single good frame carry the same ID
     reacquire_confirmed_tracks: bool = True
     reacquire_max_gap_s: float = 0.30
     reacquire_min_points: int = 6
     reacquire_max_spread_m: float = 0.55
     reacquire_gate_extra_m: float = 0.30
     reacquire_candidate_dedupe_m: float = 0.30
-    # search near a confirmed track prediction for spatial support only
     kalman_guided_recovery: bool = True
     guided_min_current_points: int = 3
     guided_radius_floor_m: float = 0.30
@@ -96,7 +83,6 @@ class TrackerSettings:
     guided_max_consecutive: int = 4
     guided_competition_distance_m: float = 0.48
     predicted_display_s: float = 0.35
-    # briefly keep a tentative track visible after two real pooled hits
     tentative_guided_recovery: bool = True
     tentative_guided_min_pooled_hits: int = 2
     tentative_guided_min_current_points: int = 2
@@ -110,11 +96,7 @@ class TrackerSettings:
 
     @classmethod
     def compensated_movers(cls, strict=False):
-        """Post-compensation Doppler movers only: much sparser than raw clouds.
-
-        Birth/confirmation are still multi-frame. Pre-filtering is NOT proof
-        that each remaining point is a real object.
-        """
+        """Tracker settings for the Doppler-filtered cloud."""
         c = cls(min_points=4, min_distinct_frames=2,
                 min_forward_m=0.0, max_lateral_m=10.0,
                 min_current_cluster_points=2,
@@ -139,7 +121,7 @@ class TrackerSettings:
 
     @classmethod
     def strict_lab(cls):
-        """High-specificity experimental preset, NOT a validated dog detector."""
+        """Stricter settings for bench tests."""
         return cls(min_points=12, min_distinct_frames=3,
                    min_current_cluster_points=6,
                    min_fresh_points_for_object=12,
@@ -215,7 +197,6 @@ class Track:
             return
         F = np.eye(6)
         F[:3, 3:] = np.eye(3) * dt
-        # white acceleration model, about 2 m/s²
         q = 4.0
         Q = np.zeros((6, 6))
         Q[:3, :3] = np.eye(3) * dt**4 / 4 * q
@@ -229,7 +210,6 @@ class Track:
     def correct(self, candidate, t, settings):
         z = candidate['pos']
         H = np.zeros((3, 6)); H[:3, :3] = np.eye(3)
-        # give spread-out clusters more measurement noise
         R = np.eye(3) * (0.12**2 + min(candidate['spread'], 1.0)**2 / 3)
         innov = z - H @ self.x
         S = H @ self.P @ H.T + R
@@ -252,7 +232,6 @@ class Track:
             self.last_association = 'pooled'
             self.last_pooled_t = t
             self.guided_streak = 0
-        # tentative recovery updates the geometry only
         if not candidate.get('tentative_guided_only'):
             self.hits += 1
             self.good_hits += int(candidate['good'])
@@ -266,7 +245,6 @@ class Track:
         self.current_point_indices = candidate['point_indices']
         strong = [o for o in self.obs if t - o[0] <= settings.support_window_s
                   and o[4] >= settings.min_fresh_points_for_object]
-        # confirmation takes a real pooled measurement
         if not candidate.get('recovery_only'):
             self.confirmed = self.confirmed or (self.hits >= settings.confirm_hits and
                               t - self.first_t >= settings.min_confirm_age_s and
@@ -274,7 +252,6 @@ class Track:
 
     def reset_motion_evidence(self):
         """Keep identity, but never reuse old radial readings after an ego outage."""
-        # keep the ID through the gap and clear the old Doppler votes
         self.obs = deque(((stamp, pos, False, float('nan'), count)
                           for stamp, pos, _good, _rv, count in self.obs),
                          maxlen=self.obs.maxlen)
@@ -286,7 +263,6 @@ class Track:
         """Uncertainty-gated association; reject impossible jumps before Hungarian."""
         delta = candidate['pos'] - self.x[:3]
         dist = float(np.linalg.norm(delta))
-        # fallback matches need a recent confirmed track
         is_recovery = bool(candidate.get('recovery_only', False))
         tentative_roi = bool(candidate.get('tentative_guided_only', False))
         age_since_match = max(0.0, self.t - self.last_t)
@@ -298,7 +274,7 @@ class Track:
         elif is_recovery and (not self.confirmed or
                               age_since_match > settings.reacquire_max_gap_s):
             return 1e6
-        # give a coasting track a little more room, with a hard cap
+        # a little more room for a coasting track
         gate = min(settings.gate_m, settings.tentative_guided_radius_m) if tentative_roi else settings.gate_m
         if (self.confirmed and age_since_match <= settings.reacquire_max_gap_s and
                 self.missed_updates >= 2):
@@ -339,7 +315,6 @@ class Track:
         radial_ok = (len(radial_recent) >= settings.moving_min_good_hits and
                      abs(median_radial) >= settings.moving_radial_m_s and
                      sign_consensus >= settings.min_radial_consensus)
-        # fit the measured centroids so noisy jumps do not turn into motion evidence
         trajectory = [o for o in self.obs if
                       t - o[0] <= settings.trajectory_window_s and o[2]
                       and o[4] >= settings.min_trajectory_points]
@@ -359,12 +334,11 @@ class Track:
                 trajectory_ok = (disp >= settings.min_trajectory_displacement_m
                                  and v_fit >= settings.min_trajectory_speed_m_s
                                  and linear_rms <= settings.max_trajectory_residual_m)
-        # check whether measured centroids move in the direction Doppler suggests
+        # does the center actually move the way Doppler says?
         motion_displacement_ok = True
         motion_displacement_m = None
         motion_rms_m = None
         if settings.require_motion_displacement:
-            # only use motion evidence from after the last quality gap
             motion_obs = [o for o in radial_recent
                           if t - o[0] <= settings.trajectory_window_s]
             motion_displacement_ok = False
@@ -392,7 +366,7 @@ class Track:
         movement_method = ('doppler' if radial_ok else
                            'trajectory' if (trajectory_ok and not settings.require_doppler_for_motion)
                            else 'none')
-        # recovered points keep the track visible without adding a motion vote
+        # recovery keeps the ID around but doesn't count as motion
         has_fresh_motion = (bool(self.obs) and self.obs[-1][2] and
                             self.last_association not in ('reacquired', 'kalman_guided',
                                                           'tentative_guided'))
@@ -403,7 +377,6 @@ class Track:
                     and len(supported) >= settings.min_strong_observations
                     and speed <= settings.maximum_plausible_speed_m_s
                     and movement_method != 'none')
-        # candidate means tentative, and an object can still be stationary
         support_strong = len(supported) >= settings.min_strong_observations
         status = ('moving' if movement else 'object' if self.confirmed and support_strong
                   else 'weak' if self.confirmed else 'candidate')
@@ -432,7 +405,7 @@ class Track:
 
 
 class WorldObjectTracker:
-    """Online tracker. Do not use detection labels as a safety guarantee."""
+    """Keep tracks across radar frames."""
     def __init__(self, settings=None, assume_stationary=False):
         self.cfg = settings or TrackerSettings()
         self.assume_stationary = assume_stationary
@@ -457,17 +430,7 @@ class WorldObjectTracker:
                quat=None, ego_velocity=None, ego_source='none', *,
                point_indices=None, doppler_already_compensated=False,
                motion_seed_indices=None, motion_gate_birth=False):
-        """Return JSON-friendly confirmed and tentative tracks for one radar frame.
-
-        When doppler_already_compensated=True, points[:,3] IS corrected
-        radial velocity; the tracker only rotates/translates their positions.
-        point_indices maps filtered points back to original radar point indices.
-
-        ego_velocity is sensor velocity in the IMU's world frame (m/s).
-        Invalid/no motion fit => motion STATUS stays unverified for new observations.
-        With --assume-stationary (only for genuinely stationary device), zero ego
-        velocity may be used; never enable this on a moving leash.
-        """
+        """Track one frame. ego_velocity is in IMU world axes, in m/s."""
         cfg = self.cfg
         self.frames += 1
         t = float(t)
@@ -495,7 +458,7 @@ class WorldObjectTracker:
                 rot = self.yaw_align * rot
         if rot is None and not self.assume_stationary:
             quality = False
-        # keep predictions through a short ego gap, then reset the world position
+        # keep IDs through a quick dropout, reset if it lasts
         if not quality:
             if self.quality_gap_start is None:
                 self.quality_gap_start = t
@@ -521,7 +484,6 @@ class WorldObjectTracker:
             original_indices = np.asarray(point_indices, dtype=int)
             if len(original_indices) != len(points):
                 raise ValueError('point_indices must match the filtered points')
-        # keep raw frame indices so seeds and plotted points still line up
         if motion_gate_birth and motion_seed_indices is None:
             raise ValueError('hybrid motion gate requires motion_seed_indices')
         seed_index_set = set(int(i) for i in motion_seed_indices) if motion_seed_indices is not None else None
@@ -535,7 +497,6 @@ class WorldObjectTracker:
                  (np.abs(xyz[:, 2]) <= cfg.max_z_abs_m))
             xyz, dop, r = xyz[m], dop[m], r[m]
             original_indices = original_indices[m]
-            # raw clusters stay visible when ego compensation drops out
             for cluster in clusters_dbscan(xyz, cfg.eps_m, cfg.min_points):
                 center = xyz[cluster].mean(axis=0)
                 debug_clusters.append(dict(
@@ -551,12 +512,11 @@ class WorldObjectTracker:
                 uw = u
                 xyz = xyz + self.pos_world
             vv = self.yaw_align.apply(v) if self.yaw_align is not None else v
-            # skip ego correction when the caller already applied it
+            # don't subtract our motion twice
             residual = (dop.copy() if doppler_already_compensated else dop + uw @ vv) \
                 if quality else np.full(len(dop), np.nan)
         else:
             residual = np.zeros(0)
-        # world tracks need trusted ego motion
         if quality:
             moving_mask = (np.isin(original_indices, list(seed_index_set))
                            if seed_index_set is not None else
@@ -581,11 +541,10 @@ class WorldObjectTracker:
                 current_points = len(current_indices)
                 if distinct < cfg.min_distinct_frames or current_points < cfg.min_current_cluster_points:
                     continue
-                # new IDs need several frames with more than a single glint
                 _, per_frame_counts = np.unique(frame_ids[ids], return_counts=True)
                 supported_birth_frames = int(np.count_nonzero(
                     per_frame_counts >= cfg.birth_min_points_per_frame))
-                # use the current centroid so older points do not pull it back
+                # old points would drag the center behind the real object
                 current = P[ids][current_mask]
                 c = np.median(current, axis=0)
                 radii = np.linalg.norm(P[ids] - c, axis=1)
@@ -593,13 +552,11 @@ class WorldObjectTracker:
                 if spread > cfg.max_cluster_spread_m:
                     self.candidates_rejected += 1
                     continue
-                # use all points for shape, and only motion seeds for Doppler
                 group_seed_flags = moving_flags[ids]
                 current_seed_flags = group_seed_flags[current_mask]
                 n_seeds = int(current_seed_flags.sum())
                 seed_fraction = n_seeds / max(1, current_points)
                 _, seed_counts = np.unique(frame_ids[ids][group_seed_flags], return_counts=True)
-                # look for multiple seeds across frames
                 motion_frame_count = int(np.count_nonzero(
                     seed_counts >= cfg.hybrid_min_mover_points))
                 motion_birth_ok = (not motion_gate_birth or
@@ -628,7 +585,7 @@ class WorldObjectTracker:
                                        mover_points=n_seeds, mover_fraction=round(seed_fraction, 3),
                                        mover_frames=motion_frame_count,
                                        good=bool(motion_good), radial=radial))
-        # use a compact current cluster to keep an existing ID, without motion evidence
+        # try a single-frame match if the pooled cluster broke up
         recovery_candidates = 0
         if (quality and cfg.reacquire_confirmed_tracks and self.tracks and
                 len(xyz) >= cfg.reacquire_min_points):
@@ -641,7 +598,6 @@ class WorldObjectTracker:
                     np.linalg.norm(xyz[ids] - center, axis=1), 80))
                 if spread > cfg.reacquire_max_spread_m:
                     continue
-                # skip the fallback when the pooled cluster already covers it
                 if any(np.linalg.norm(center - ob['pos']) <=
                        cfg.reacquire_candidate_dedupe_m for ob in candidates):
                     continue
@@ -658,7 +614,6 @@ class WorldObjectTracker:
                                        good=False, radial=float('nan'),
                                        recovery_only=True))
                 recovery_candidates += 1
-        # give the strongest pooled clusters the available track slots first
         candidates.sort(key=lambda a: (-a['current_points'], -a['frames'], -a['count']))
         matched_obs = set()
         matches_pooled = 0
@@ -678,8 +633,7 @@ class WorldObjectTracker:
                         matches_recovered += 1
                     else:
                         matches_pooled += 1
-        # try a tight Kalman search for unmatched confirmed tracks with a recent pooled hit
-        # use unclaimed current points for spatial support only
+        # for unmatched IDs, look near the prediction for leftover points
         guided_attempts = guided_matches = guided_rejections = 0
         claimed = set()
         if (quality and cfg.reacquire_confirmed_tracks and
@@ -698,7 +652,6 @@ class WorldObjectTracker:
                         tr.guided_streak < cfg.guided_max_consecutive):
                     continue
                 guided_attempts += 1
-                # grow the search with prediction uncertainty, up to a cap
                 eig = np.linalg.eigvalsh(tr.P[:3, :3])
                 sigma = float(np.sqrt(max(0.0, eig[-1])))
                 radius = min(cfg.guided_radius_cap_m,
@@ -710,7 +663,7 @@ class WorldObjectTracker:
                 if len(ids) < cfg.guided_min_current_points:
                     guided_rejections += 1
                     continue
-                # trim distant points so walls do not pull the centroid
+                # don't let a few wall points pull the center over
                 center = np.median(xyz[ids], axis=0)
                 local_dist = np.linalg.norm(xyz[ids] - center, axis=1)
                 ids = ids[local_dist <= cfg.guided_max_spread_m]
@@ -719,7 +672,7 @@ class WorldObjectTracker:
                     continue
                 center = np.median(xyz[ids], axis=0)
                 spread = float(np.percentile(np.linalg.norm(xyz[ids] - center, axis=1), 80))
-                # leave ambiguous points for normal matching when tracks cross
+                # skip it if two tracks could claim the same points
                 if any(other.id != tr.id and other.confirmed and
                        np.linalg.norm(other.x[:3] - center) < cfg.guided_competition_distance_m
                        for other in self.tracks):
@@ -737,8 +690,7 @@ class WorldObjectTracker:
                 tr.correct(ob, t, cfg)
                 claimed.update(ob['point_indices'])
                 guided_matches += 1
-        # try to hold a tentative ID with current points and at least one motion seed
-        # this adds no hits or motion votes
+        # keep the tentative ID around without giving it a hit
         tentative_attempts = tentative_matches = tentative_rejections = 0
         if (quality and cfg.kalman_guided_recovery and
                 cfg.tentative_guided_recovery and len(xyz) and
@@ -793,11 +745,9 @@ class WorldObjectTracker:
                 continue
             if (ob.get('recovery_only') or not ob['birth_ok'] or
                     any(int(idx) in claimed for idx in ob['point_indices'])):
-                # leave the weak cluster in the raw view
                 continue
             if len(self.tracks) >= cfg.max_active_tracks:
                 break
-            # avoid starting multiple IDs on the same target
             if any(np.linalg.norm(tr.x[:3] - ob['pos']) < cfg.duplicate_distance_m
                    for tr in self.tracks):
                 continue
@@ -805,7 +755,6 @@ class WorldObjectTracker:
             self.next_id += 1
             births += 1
         self.tracks = [tr for tr in self.tracks if t - tr.last_t <= cfg.lost_timeout_s]
-        # merge duplicate tracks and keep the longer confirmed ID
         merged = []
         for tr in sorted(self.tracks, key=lambda a: (-int(a.confirmed), -a.hits, a.id)):
             already = any(
@@ -819,7 +768,6 @@ class WorldObjectTracker:
             else:
                 merged.append(tr)
         self.tracks = merged
-        # draw coasting tracks for debugging
         out = []
         for tr in self.tracks:
             state = tr.get_state(t, cfg, radar_world_position=self.pos_world)
@@ -829,13 +777,10 @@ class WorldObjectTracker:
             rel = tr.x[:3] - self.pos_world
             if rot is not None:
                 rel = rot.inv().apply(rel)
-            # expose only the indices from this frame
             state['current_point_indices'] = (list(tr.current_point_indices)
                                               if abs(t - tr.last_t) < 1e-6 else [])
-            # draw real weak returns and show coasting predictions as markers
             fresh = bool(state['current_point_indices'])
             if not state['confirmed'] and fresh:
-                # show real returns from tentative tracks in their own layer
                 state['display_state'] = 'tentative_fresh'
             elif state['confirmed'] and fresh:
                 state['display_state'] = ('fresh_weak' if
@@ -852,7 +797,6 @@ class WorldObjectTracker:
                          distance_m=round(float(np.linalg.norm(rel)), 3),
                          in_front=bool(rel[1] >= cfg.min_forward_m and
                                        np.linalg.norm(rel) <= cfg.max_range_m))
-            # ground motion needs usable ego compensation
             if not quality and not self.assume_stationary and state['status'] != 'coasting':
                 state['status'] = 'motion_unverified' if state['confirmed'] else 'candidate'
             out.append(state)

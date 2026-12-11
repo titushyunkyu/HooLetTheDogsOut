@@ -1,10 +1,4 @@
-"""Run live ego compensation, independent object tracker, and binary alert policy.
-
-The serial acquisition and BNO085 logging remain independent workers; any
-tracker or alert work happens in the existing processing thread. Hardware output
-is deliberately NOT connected: subscribe later to ON/OFF events or the boolean
-alert_triggered rising edge when the haptic driver has been wired and tested.
-"""
+"""Run motion compensation, tracking, and alerts in the processing thread."""
 import csv
 import math
 import queue
@@ -28,19 +22,12 @@ handle_api = original.handle_api
 
 def select_final_object_points(raw_points, compensated_records, tracks, include_nonmoving=False,
                                include_tentative=False):
-    """Return same-frame points owned by fresh confirmed tracks (unless explicit
-    include_tentative=True for the separate, non-alert candidate overlay).
-
-    This is a visualization filter, not an extra detection or alert algorithm.
-    Indexes must come from the original radar frame, preserved by the
-    post-compensated mover adapter and tracker.
-    """
+    """Get actual points from this frame for the overlay, with tentative points if requested."""
     comp_by_index = {r['point_index']: r['doppler_comp_m_s'] for r in compensated_records
                      if include_nonmoving or r.get('is_mover')}
     accepted = []
     owned = set()
     for tr in tracks:
-        # confirmed tracks can show their current points even with weak motion evidence
         if not tr.get('confirmed') and not (include_tentative and
                 tr.get('display_state') == 'tentative_fresh'):
             continue
@@ -89,7 +76,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
         self.tracker = WorldObjectTracker(tracker_settings, assume_stationary=assume_stationary)
         self.alert = AlertDecisionEngine(alert_settings)
         self.alert_lock = threading.Lock()
-        self.on_alert_event = on_alert_event  # optional hook for alert events
+        self.on_alert_event = on_alert_event
         self.imu_history = deque(maxlen=100)
         self.imu_lock = threading.Lock()
         self.track_file = self.alert_file = self.events_file = None
@@ -154,11 +141,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
                     print(f'ALERT SINK FAILED: {exc!r}', flush=True)
 
     def process(self, t, fnum, pts):
-        """Consume incoming frame; optionally publish a 2-frame-delayed target.
-
-        For offline-window mode, the tracker and dashboard receive the same
-        target frame (not the most recently captured frame). No double correction.
-        """
+        """Process a frame. In window mode the tracker and plots use the same delayed frame."""
         if self.compensation_mode in ('offline-window', 'cached-lag'):
             self._delayed_frames.append((t, fnum, pts))
             if len(self._delayed_frames) < self.comp_window_frames:
@@ -179,7 +162,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
             entry['ms'] = round((time.perf_counter()-tick)*1000, 1)
             entry['compensation_mode'] = ('offline_fixed_lag_window' if self.compensation_mode == 'offline-window'
                                           else 'cached_fixed_lag')
-            # publish the full entry so uncertainty and frame ID stay attached
+            # keep the frame number and uncertainty with the fit
             with self.lock:
                 self.seq += 1
                 entry['seq'] = self.seq
@@ -190,7 +173,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
                     f"{entry.get('offline_inlier_fraction', float('nan')):.3f}",
                     f"{entry['ms']:.2f}"] if v is not None else None)
         elif self.compensation_mode == 'stationary-reference':
-            # fixed-radar bench mode treats raw Doppler as corrected
+            # radar on a bench, so there's nothing to subtract
             valid = []
             for p in pts:
                 try:
@@ -209,7 +192,6 @@ class TrackingLiveDoppler(original.LiveDoppler):
                 self.entries.append(entry)
             row = [f'{t:.6f}', fnum, 'still', True, '0','0','0',len(valid),'nan','0']
         else:
-            # use the causal fit
             row = super().process(t, fnum, pts)
         return self._track_compensated_frame(t, fnum, pts, row)
 
@@ -219,20 +201,16 @@ class TrackingLiveDoppler(original.LiveDoppler):
         if latest is None:
             return row
         src, v = latest['src'], latest['v']
-        # align the radar capture time to the IMU clock
         pose_time = t + (float(self.C.TIME_OFFSET_S)
                          if self.C is not None and self.compensation_mode != 'causal'
                          else 0.0)
         quat = self._orientation_at(pose_time)
         if self.compensation_mode == 'stationary-reference' and quat is None:
-            # fixed-radar mode can run without an IMU pose
             quat = [0.,0.,0.,1.]
         threshold = (self.mover_threshold_m_s if self.mover_threshold_m_s is not None
                      else float(getattr(self.C, 'MOVER_MIN_SPEED', 0.5)))
-        # motion evidence needs the matching frame, pose and a trusted ego fit
         same_frame = latest.get('frame_num', fnum) == fnum
         entry = latest if same_frame else None
-        # trust interpolated fits when nearby anchors give low uncertainty
         allowed = ('radar', 'still', 'interp') if self.compensation_mode in ('offline-window','cached-lag') \
                   else ('radar', 'still')
         sigma = float(latest.get('sigma_max_m_s', 0.))
@@ -243,7 +221,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
                                 quat is not None and self.C is not None and v is not None
                                 else ())
         trusted = bool(movers.trusted and quat is not None and self.C is not None)
-        # hybrid clustering uses all points for shape and moving seeds for track birth
+        # use the whole cluster for shape, seeds for motion
         if self.cluster_input == 'hybrid' and trusted:
             spatial = [(r['x_m'], r['y_m'], r['z_m'], r['doppler_comp_m_s'],
                         float(pts[r['point_index']][4])) for r in movers.records]
@@ -294,13 +272,12 @@ class TrackingLiveDoppler(original.LiveDoppler):
                 int(trusted), movers.reason, threshold])
         tracks['doppler_status'] = src
         tracks['imu_pose_available'] = quat is not None
-        # plot points from the actual frame the tracker processed
+        # draw the frame we tracked, even if it's a couple frames back
         tracks['frame_points'] = [[round(float(v), 3) for v in p[:5]] for p in pts]
         tracks['compensation_debug_points'] = movers.records
         tracks['object_points'] = select_final_object_points(
             pts, movers.records, tracks['tracks'],
             include_nonmoving=self.cluster_input == 'hybrid')
-        # show tentative points in their own layer
         tracks['tentative_points'] = select_final_object_points(
             pts, movers.records,
             [tr for tr in tracks['tracks'] if not tr.get('confirmed') and
@@ -337,7 +314,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
         return row
 
     def watchdog(self, now=None):
-        """Call in BOTH dashboard and headless main loops to clear stale alerts."""
+        """Clear stale alerts even when no new frames come in."""
         with self.alert_lock:
             decision = self.alert.expire(time.monotonic() if now is None else now)
             if decision is not None:
@@ -410,13 +387,13 @@ class TrackingLiveDoppler(original.LiveDoppler):
                 self.events_log.writerow([
                     'host_time_utc','host_monotonic_s','frame_num','event','reason','moving_track_ids'])
                 super().run(stop)
-                # clear the alert while the recording files are still open
+                # log the last alert clearing before the files close
                 with self.alert_lock:
                     if self.alert.last_t is not None:
                         d = self.alert.expire(self.alert.last_t + self.alert.cfg.stale_timeout_s + 0.001)
                         if d:
                             self._publish(d)
-                    # detach the logs before the watchdog can write again
+                    # the watchdog might try to log while we close
                     self.alert_log = self.events_log = None
                     self.alert_file = self.events_file = None
                     self.comp_file = self.comp_status_file = None

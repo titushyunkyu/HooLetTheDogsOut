@@ -1,13 +1,4 @@
-"""Use the *existing* causal LiveDoppler result as the sole source of moving points.
-
-No new ego-motion model is implemented here. live_doppler.LiveDoppler.process()
-produces entry['comp'] = [[x, y, doppler_comp, is_static], ...] for
-finite-range (>0.1 m) radar points, in input order. This adapter restores
-Z, SNR and original frame indices and applies the offline compensate.py
-is_mover condition: abs(doppler_comp) > MOVER_MIN_SPEED.
-
-Neither is_static nor is_mover is an object/noise ground-truth classifier.
-"""
+"""Match corrected Doppler back to the raw frame and flag moving points."""
 from dataclasses import dataclass
 import math
 
@@ -26,19 +17,14 @@ class MoverFrame:
 
 
 def extract_movers(points, entry, threshold_m_s=0.5, trusted_sources=('radar', 'still')):
-    """Return filtered post-compensation points without changing their indices.
-
-    `entry` MUST be the LiveDoppler entry created for this very same radar
-    frame. Invalid/stale compensation means zero points available for alerts.
-    All compensation records still log the movement flag for auditing.
-    """
+    """Use the fit for this frame only. Keep the raw point indices."""
     if not math.isfinite(threshold_m_s) or threshold_m_s <= 0:
         raise ValueError('threshold_m_s must be positive and finite')
     raw_count = len(points)
     comp = entry.get('comp', []) if entry else []
     source = entry.get('src', 'none') if entry else 'none'
     trusted = source in trusted_sources
-    # use the same minimum range as the Doppler fit
+    # match the range cutoff used by the Doppler fit
     valid = []
     for i, p in enumerate(points):
         if len(p) < 5:
@@ -46,7 +32,7 @@ def extract_movers(points, entry, threshold_m_s=0.5, trusted_sources=('radar', '
         if all(math.isfinite(float(x)) for x in p[:5]) and math.sqrt(sum(float(x)**2 for x in p[:3])) > 0.1:
             valid.append(i)
     if len(comp) != len(valid):
-        # skip this frame if corrected Doppler no longer lines up with the raw points
+        # wrong point count means we can't match up the Doppler values
         return MoverFrame([], [], [], threshold_m_s, raw_count, len(comp), 0,
                           False, f'compensation index mismatch: {len(comp)} vs {len(valid)}')
     selected, ids, records = [], [], []

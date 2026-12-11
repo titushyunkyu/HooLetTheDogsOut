@@ -1,9 +1,4 @@
-"""Decode TI xWR6843 3D People Tracking target TLVs from an already-framed UART packet.
-
-This does NOT change the existing point-cloud decoder or TI firmware.
-TLV 1011 refers to the PREVIOUS frame's point cloud; do not treat it as current.
-See TI's 3D People Tracking User Guide (Radar Toolbox), UART Output Data Format.
-"""
+"""Decode TI target TLVs. TLV 1011 indexes the previous point cloud."""
 from __future__ import annotations
 from dataclasses import dataclass, asdict
 import math
@@ -38,12 +33,7 @@ class TITarget:
 
 
 def parse_ti_target_tlvs(packet: bytes):
-    """Return (current_frame_targets, prev_frame_point_track_ids, presence).
-
-    Only parses documented TI target TLVs; unknown TLVs are skipped.
-    Raises ValueError for structurally invalid packets. No assumptions about
-    height, motion, dog identity, or confidence calibration are made.
-    """
+    """Return current targets, previous-frame point IDs, and TI presence."""
     if len(packet) < HEADER.size or packet[:8] != MAGIC:
         raise ValueError('bad TI frame header')
     (_magic, _ver, plen, _platform, _frame, _cycles, _npts, n_tlvs, _sub) = HEADER.unpack_from(packet)
@@ -89,7 +79,7 @@ def parse_ti_target_tlvs(packet: bytes):
             if length != 4:
                 raise ValueError('presence TLV must have 4 bytes')
             presence = struct.unpack_from('<I', data)[0]
-    # the packet ends with padding up to the next 32-byte boundary
+    # TI rounds the packet length up to 32 bytes
     if (cursor + 31) // 32 * 32 != len(packet):
         raise ValueError('inconsistent 32-byte packet padding')
     from dataclasses import replace

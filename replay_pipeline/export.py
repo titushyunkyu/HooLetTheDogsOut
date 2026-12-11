@@ -80,7 +80,6 @@ def resolve_cache(folder: Path, tid: int, args):
             raise ValueError('Supplied --cache-file belongs to a DIFFERENT recording folder')
         if cache.get('mode') != mode:
             raise ValueError(f'Cache mode {cache.get("mode")} differs from --mode {mode}')
-        # cache must match the input files and compensation settings
         expected = source_signature(folder,mode,args.lookahead,args.window,args.max_frames)
         if cache.get('source_signature') != expected:
             raise ValueError('Supplied compensation cache is stale/differs in window or max-frames. '
@@ -94,7 +93,6 @@ def resolve_cache(folder: Path, tid: int, args):
 
 def tracker_params(args, config):
     cfg = TrackerSettings.compensated_movers(strict=args.strict_tracking)
-    # match the live tracker’s 10 m preview
     cfg.max_range_m = 10.0
     valid = set(cfg.__dataclass_fields__)
     for key, value in config.items():
@@ -103,7 +101,7 @@ def tracker_params(args, config):
         if key not in valid:
             raise ValueError(f'Unknown tracker setting in configuration CSV: {key}')
         setattr(cfg,key,value)
-    # CLI overrides win over the saved settings
+    # take the CLI values if both are set
     cfg.min_range_m = args.min_object_range_m
     cfg.require_motion_displacement = args.confirm_trajectory_motion
     cfg.kalman_guided_recovery = not args.no_kalman_guided_recovery
@@ -164,7 +162,7 @@ def export_frames(cache, args, params):
             spatial,indices=[],[]
         else:
             spatial,indices=movers.points,movers.indices
-        # predict from the track state before applying this frame’s measurement
+        # save the prediction before the update moves it
         pred_world={}
         for tr in tracker.tracks:
             dt=max(0.,min(ts-tr.t,.25))
@@ -177,7 +175,6 @@ def export_frames(cache, args, params):
                               motion_gate_birth=args.cluster_input=='hybrid')
         decision=alerts.update(ts,fn,result,imu_pose_available=f['quat'] is not None,
                                capture_to_process_s=0.0)
-        # all six plots use the same raw frame
         raw_points=[[finite(p[0]),finite(p[1]),finite(p[3]),finite(p[4]),finite(p[2])]
                     for p in raw]
         comp_records=[[int(p['point_index']),finite(p['doppler_comp_m_s']),
@@ -188,7 +185,6 @@ def export_frames(cache, args, params):
         candidates=[]
         for i,c in enumerate(result['debug_candidates']):
             ids=list(map(int,c['point_indices']))
-            # project candidate centers back into radar axes for the plot
             if ids:
                 center=[finite(np.median([raw[j][0] for j in ids])),
                         finite(np.median([raw[j][1] for j in ids]))]
@@ -208,7 +204,7 @@ def export_frames(cache, args, params):
             center=[tr['lateral_m'],tr['forward_m']]
             trail = trails[tid]
             trail.append((ts, current_world[tid]))
-            # draw older positions using the current radar pose
+            # use where the radar is now for the whole trail
             history = [position for stamp, position in trail if ts - stamp < 1.0
                        and current_rotation is not None]
             prediction = pred_world.get(tid)
@@ -232,8 +228,7 @@ def export_frames(cache, args, params):
                                  'from':predicted,'to':center,'method':trrow['method']})
         for tid in trails.keys() - current_world.keys():
             del trails[tid]
-        # show real current points on confirmed tracks, even when the match is weak
-        # the tracker already checked range in 3D
+        # range was already checked in 3D. only draw points from this frame
         final=[{'id':t['id'],'members':t['members'],'xy':t['xy'],
                 'status':t['status'],'display':t['display'],'speed':t['speed']}
                for t in tracks if t['confirmed'] and t['fresh']

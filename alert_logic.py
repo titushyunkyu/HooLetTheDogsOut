@@ -1,13 +1,4 @@
-"""Fail-closed, real-time binary alert policy for the leash radar prototype.
-
-This module DOES NOT control GPIO or a haptic driver. It produces a stable
-``alert_active`` level and a one-update ``alert_triggered`` rising-edge event.
-An eventual motor interface should respond to alert_triggered with a finite
-pulse rather than hold a motor on for as long as alert_active is True.
-
-Default thresholds are intentionally conservative STARTING VALUES, not
-validated false-positive/false-negative rates or a 300 ms latency guarantee.
-"""
+"""Track the alert state. alert_triggered is the one-frame pulse for a new alert."""
 from __future__ import annotations
 
 from collections import deque
@@ -20,12 +11,10 @@ MAX_VOTE_SEPARATION_S = 0.09
 
 @dataclass(frozen=True)
 class AlertSettings:
-    # zone is relative to the radar
     min_range_m: float = 0.70
     max_range_m: float = 8.0
     min_forward_m: float = 0.0
     max_abs_lateral_m: float = 8.0
-    # wait for evidence across several frames
     min_pooled_points: int = 6
     min_current_points: int = 6
     min_supporting_frames: int = 3
@@ -35,16 +24,14 @@ class AlertSettings:
     moving_votes: int = 2
     vote_window_s: float = 0.25
     min_consecutive_good_frames: int = 3
-    # a burst of moving tracks usually means ego motion or reflections
+    # too many movers at once usually means our motion fit is off
     max_simultaneous_moving_tracks: int = 4
     clear_hold_s: float = 0.60
     retrigger_cooldown_s: float = 1.50
-    # keep a short miss from pulsing again for the same ID
     same_track_retrigger_s: float = 5.0
-    # expire alerts if sensor data stops or falls behind
     stale_timeout_s: float = 0.30
     max_capture_to_process_s: float = 0.25
-    # an approaching track can earn its first vote before it enters the zone
+    # let an object earn a vote just outside the alert zone
     approach_preview_range_m: float | None = None
 
     def dashboard_zone(self):
@@ -54,12 +41,7 @@ class AlertSettings:
 
 
 class AlertDecisionEngine:
-    """Frame-synchronous object-presence and independently-moving-alert decision.
-
-    ``object_detected`` means a persistent point cluster is in the alert zone;
-    it does not imply independent motion or identify a dog. ``alert_triggered``
-    is emitted only on the transition to a verified moving-object alert.
-    """
+    """Check for objects in range and alert if they're moving on their own."""
 
     def __init__(self, settings: AlertSettings | None = None):
         self.cfg = settings or AlertSettings()
@@ -83,7 +65,6 @@ class AlertDecisionEngine:
         far = self.cfg.max_range_m if max_range is None else max_range
         lateral = self.cfg.max_abs_lateral_m
         if lateral >= self.cfg.max_range_m:
-            # use the wider radius for approach votes
             lateral = max(lateral, far)
         try:
             r = float(tr['distance_m'])
@@ -169,7 +150,7 @@ class AlertDecisionEngine:
         can_vote = good and self.good_streak >= c.min_consecutive_good_frames
         eligible = [tr for tr in in_zone if self._supported(tr) and
                     tr.get('status') == 'moving'] if can_vote else []
-        # keep recent votes through a brief miss and only add votes from eligible frames
+        # a missed frame can keep old votes, but it can't add one
         next_votes = {}
         for tid, old in self.votes.items():
             history = deque(a for a in old if t - a <= c.vote_window_s)
@@ -180,7 +161,6 @@ class AlertDecisionEngine:
             for tr in eligible:
                 tid = int(tr['id'])
                 history = next_votes.setdefault(tid, deque())
-                # count each frame and timestamp once
                 if not history or t > history[-1] + 1e-5:
                     history.append(t)
         self.votes = next_votes if good else {}
@@ -206,7 +186,6 @@ class AlertDecisionEngine:
                 self.last_alert_ids = list(eligible_to_trigger)
                 for tid in eligible_to_trigger:
                     self.last_trigger_by_track[tid] = t
-                # drop old per-track state
                 self.last_trigger_by_track = {
                     tid: stamp for tid, stamp in self.last_trigger_by_track.items()
                     if t - stamp <= max(30., c.same_track_retrigger_s)
@@ -219,7 +198,7 @@ class AlertDecisionEngine:
                 self.last_alert_t = t
                 triggered = True
                 event = 'ON'
-        # hold the alert through a brief miss. the watchdog clears it if data goes stale
+        # hold the alert through a quick dropout
         if (self.active and (self.last_verified_t is None or
                             t - self.last_verified_t >= c.clear_hold_s)):
             self.active = False

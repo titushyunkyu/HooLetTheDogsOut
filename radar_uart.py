@@ -22,7 +22,7 @@ def send_configuration(cli, config_path):
     if not commands or not any(s.split()[0] == "sensorStart" for s in commands):
         raise ValueError("Configuration must contain a sensorStart command")
 
-    # give the CLI time to come up after reset
+    # wait for the CLI prompt after reset
     time.sleep(0.5)
     cli.reset_input_buffer()
     for command in commands:
@@ -81,7 +81,7 @@ def decode_frame(packet):
             pointcloud.extend(decode_point_cloud(packet[pos:pos + payload_len]))
             saw_cloud = True
         pos += payload_len
-    # TI pads frames to 32 bytes and the padding can contain nonzero bytes
+    # TI pads to a multiple of 32 bytes. padding isn't always zero
     expected_length = 32 * math.ceil(pos / 32)
     if len(packet) != expected_length:
         raise ValueError(
@@ -104,12 +104,11 @@ def packets_from_serial(port, stop_at=None):
     while True:
         if stop_at is not None and time.monotonic() >= stop_at:
             return
-        # read whatever has arrived so far
         buffer.extend(port.read(port.in_waiting or 1))
         while True:
             index = buffer.find(MAGIC)
             if index == -1:
-                del buffer[:-7]  # keep bytes that might start the next magic word
+                del buffer[:-7]  # the next magic word might start here
                 break
             if index:
                 del buffer[:index]

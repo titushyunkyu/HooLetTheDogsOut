@@ -1,8 +1,4 @@
-"""Capture TI radar and BNO085 IMU data and run the live tracker on the Pi.
-
-Both sensors use the Pi's monotonic clock. Timestamps reflect arrival over USB
-or I2C.
-"""
+"""Run the Pi tracker. Both sensors are timestamped when their data arrives."""
 import argparse
 import math
 import csv
@@ -24,7 +20,7 @@ import pipeline_diagnostic_panel
 from alert_logic import AlertSettings
 from object_tracker import TrackerSettings
 
-LIVE = None  # set when the tracker starts
+LIVE = None
 
 
 def utc_now():
@@ -60,7 +56,7 @@ def imu_worker(output: Path | None, shared: SharedState, stop: threading.Event, 
         )
         from adafruit_bno08x.i2c import BNO08X_I2C
 
-        # Pi OS sets the clock in /boot/firmware/config.txt
+        # Pi gets the I2C rate from /boot/firmware/config.txt
         i2c = busio.I2C(board.SCL, board.SDA)
         sensor = BNO08X_I2C(i2c)
         report_interval_us = int(1_000_000 / rate_hz)
@@ -88,7 +84,6 @@ def imu_worker(output: Path | None, shared: SharedState, stop: threading.Event, 
                     quat = sensor.quaternion
                     gyro = sensor.gyro
                     accel = sensor.acceleration
-                    # timestamp the completed IMU sample
                     mono = time.monotonic_ns()
                     stamp = utc_now() if output is not None else ''
                     if quat is None or gyro is None or accel is None:
@@ -114,7 +109,6 @@ def imu_worker(output: Path | None, shared: SharedState, stop: threading.Event, 
     except Exception as exc:
         print('IMU WORKER FAILED:', repr(exc), flush=True)
         shared.update(imu_status=f'FAILED: {exc}')
-        # keep the radar running if the IMU fails
 
 
 def radar_worker(args, output: Path | None, shared: SharedState, stop: threading.Event):
@@ -142,7 +136,7 @@ def radar_worker(args, output: Path | None, shared: SharedState, stop: threading
                          'snr_ti_units', 'range_m', 'azimuth_rad',
                          'elevation_rad', 'session_label'])
             data.reset_input_buffer()
-            # wake the CLI so it catches the first config command
+            # the first CLI write can get lost on startup
             cli.write(b"\n"); time.sleep(0.5); cli.reset_input_buffer()
             send_configuration(cli, Path(args.cfg))
             shared.update(running=True)
@@ -173,8 +167,7 @@ def radar_worker(args, output: Path | None, shared: SharedState, stop: threading
                 for index, values in enumerate(points):
                     pw.writerow([stamp, mono, fnum, index, *values, args.label])
                 shared.frame(fnum, points, bad, gaps)
-                # log TI hardware tracks separately
-                # association TLV 1011 points to the previous frame
+                # TLV 1011 goes with the previous frame
                 try:
                     ti, _previous_point_ids, _presence = parse_ti_target_tlvs(packet)
                     shared.update(ti_targets=[target.as_dict() for target in ti])
@@ -263,7 +256,7 @@ def add_tracking_arguments(ap):
 
 def build_tracker(args, shared, output=None, *, clock=None):
     tracking_settings = TrackerSettings.compensated_movers(strict=args.strict_tracking)
-    # track out to 10 m so approaching objects can get a vote before the 8 m alert zone
+    # start tracking at 10 m so we have a head start on the 8 m alert
     tracking_settings.max_range_m = 10.0
     tracking_settings.min_range_m = args.min_object_range_m
     tracking_settings.require_motion_displacement = args.confirm_trajectory_motion

@@ -55,7 +55,7 @@ class LiveReplayTimeline:
         frame = state['frame_num'] if tracking is None else tracking['frame_num']
         if tracking is not None and not self.has_tracking:
             self.has_tracking = True
-            # replace warm-up frames once their processed versions arrive
+            # swap out the raw warm-up frames
             while self.frames and self.frame_number(self.frames[-1]['state']) >= frame:
                 self.frames.pop()
         if not self.frames or self.frame_number(self.frames[-1]['state']) != frame:
@@ -71,7 +71,7 @@ def radar_frames(session):
     from radar_uart import decode_frame, packets_from_file
     from ti_target_decode import parse_ti_target_tlvs
 
-    # frames.csv includes empty frames. points.csv can cover the tail of an interrupted recording
+    # frames.csv has empty frames. points.csv can fill in the end
     timestamps = {}
     points_csv = session / 'points.csv'
     if points_csv.is_file():
@@ -80,7 +80,6 @@ def radar_frames(session):
                 try:
                     timestamps.setdefault(int(row['frame_num']), int(row['host_monotonic_ns']))
                 except (TypeError, ValueError):
-                    # skip an incomplete row at the end of a capture
                     continue
     with (session / 'frames.csv').open(newline='', encoding='utf-8-sig') as f:
         for row in csv.DictReader(f):
@@ -157,7 +156,7 @@ def play_live(session, speed, recorded):
     dispatched = time.monotonic()
 
     def processing_clock():
-        # use capture time for lookahead and add the time spent processing
+        # original capture time plus how long this run took to process
         return capture_time + (time.monotonic() - dispatched)
 
     live = app.build_tracker(tracking_args(recorded, app), shared,
@@ -196,7 +195,7 @@ def play_live(session, speed, recorded):
                 shared.update(**ti)
                 capture_time, dispatched = event_time, time.monotonic()
                 live.radar_frame(ns, frame, points)
-                # finish this frame before feeding in newer IMU samples
+                # wait here so this frame doesn't see the next IMU sample
                 live.q.join()
                 if live.status != 'running':
                     raise ValueError(f'Live tracker: {live.status}')

@@ -35,7 +35,6 @@ def discover(root: Path) -> dict[tuple[int,int],list[dict]]:
         m = PAT.match(folder.name)
         if not m or FAILED.search(folder.name):
             continue
-        # skip captures inside failed run folders
         if any(FAILED.search(parent.name) for parent in folder.parents if parent != root.parent):
             continue
         r = REDO.search(folder.name)
@@ -57,7 +56,6 @@ def choose(options: list[dict], variant: str) -> dict | None:
         options = [o for o in options if o['redo'] > 0]
     if not options:
         return None
-    # prefer the newest redo, then the newest date
     return sorted(options,key=lambda o:(o['redo'],o['date_key'],o['name']),reverse=True)[0]
 
 
@@ -90,11 +88,7 @@ def read_imu(folder: Path):
     return out
 
 def read_frames(folder: Path, max_frames=0):
-    """Read same-frame (XYZ,doppler,SNR) points; preserve point_index ordering.
-
-    Prefer frames.csv because otherwise zero-point frames are lost. Original
-    capture timestamps are essential for IMU alignment.
-    """
+    """Use frames.csv for timing so empty frames are included."""
     point_rows = defaultdict(list)
     times = {}
     with (folder / 'points.csv').open(newline='', encoding='utf-8-sig') as f:
@@ -132,7 +126,7 @@ def read_frames(folder: Path, max_frames=0):
     for fn, t in selected:
         arr = point_rows.get(fn, [])
         arr.sort(key=lambda x: x[0])
-        # point indices must still match the raw frame
+        # missing or repeated rows? try the raw packet instead
         indices = [k for k, _ in arr]
         if (indices != list(range(len(indices))) or
                 len(indices) != expected_counts.get(fn, len(indices))):
@@ -175,7 +169,6 @@ def recover_points(path, frames):
 def pose_at(imu, ts, max_age=.12):
     if not imu:
         return None
-    # use a nearby sample if we cannot interpolate
     times = [s[0] for s in imu] if not isinstance(imu, IMUBuffer) else imu.ts
     k = bisect_left(times, ts)
     if k == 0:
@@ -247,7 +240,7 @@ def build_cache(tid: int, folder: Path, cache_dir: Path, *, mode, lookahead, win
     t_offset = float(C.TIME_OFFSET_S) if C is not None else 0.
     processed = []
     win = deque(maxlen=window)
-    # use the IMU samples that had arrived by this radar frame
+    # only feed in IMU data that was available at the time
     i = 0
     for t, fn, raw in frames:
         if mode == 'stationary-reference':
@@ -262,7 +255,7 @@ def build_cache(tid: int, folder: Path, cache_dir: Path, *, mode, lookahead, win
                 continue
             while i < len(imu) and imu[i][0] <= t:
                 i += 1
-            # same IMU history as live tracking
+            # 450 samples for fitting, same as live
             samples = imu[max(0,i-450):i]
             outcome = compensator.compensate(win, samples)
             if outcome is None:
@@ -272,7 +265,6 @@ def build_cache(tid: int, folder: Path, cache_dir: Path, *, mode, lookahead, win
         if mode == 'stationary-reference':
             quat = [0.,0.,0.,1.]
         else:
-            # use the live tracker’s shorter pose history
             quat = pose_at(IMUBuffer(imu[max(0,i-100):i]), tt+t_offset)
         src = entry.get('src','none')
         vel = entry.get('v')
