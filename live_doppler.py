@@ -1,36 +1,12 @@
-"""Live algorithm view for the Pi dashboard: top-down X/Y of the ego-compensated points.
+"""Causal Doppler compensation and queued live frame processing."""
 
-This is a LIVE (causal) version of test_compensate/compensate.py. It reuses that file's
-per-frame radar fit (robust_fit) and its settings (mounting rotation, still detection,
-thresholds), but only looks at frames that have already arrived:
-
-  * IMU says still for STILL_MIN_S  -> radar velocity v = 0                 ("still")
-  * otherwise, a good RANSAC fit    -> v = this frame's radar fit           ("radar")
-  * no good fit, last fit recent    -> reuse the last good fit (MAX_GAP_S)  ("held")
-  * otherwise                       -> v = 0, left uncompensated            ("none")
-
-  compensated Doppler = Doppler + u . v      (u = unit vector to the point)
-
-So static things should sit near 0 m/s on the compensated graph and real movers keep
-their own speed. compensate.py's offline extras (two-sided smoothing, pass-2 guide from
-future frames, accelerometer fusion, auto time offset) are NOT used here, so the live
-result is noisier than the offline plots. Use the offline script for reported results.
-
-The fit runs in its own thread, so it never slows down radar or IMU logging. If numpy,
-scipy or pandas is missing, the raw Doppler graph still works and the compensated graph
-shows why it is off. Every processed frame is logged to live_ego.csv in the session.
-"""
 import csv
 import math
 import queue
-import sys
 import threading
 import time
 from collections import deque
 from pathlib import Path
-
-HERE = Path(__file__).resolve().parent
-
 
 class LiveDoppler:
     def __init__(self, output: Path, history_frames=400):
@@ -63,10 +39,9 @@ class LiveDoppler:
     # ---------------------------------------------------------------- worker ----
     def run(self, stop: threading.Event):
         try:
-            sys.path.insert(0, str(HERE / 'test_compensate'))
             import numpy as np
             from scipy.spatial.transform import Rotation
-            import compensate as C
+            import ego_motion as C
             self.np, self.Rot, self.C = np, Rotation, C
             self.R_ir = Rotation.from_matrix(C.R_IMU_FROM_RADAR)
             self.static_thr = max(C.STATIC_MIN, C.STATIC_K * math.hypot(C.SIGMA_D, C.MODEL_SIGMA))
@@ -99,7 +74,7 @@ class LiveDoppler:
             print('LIVE DOPPLER FAILED:', repr(exc), flush=True)
 
     def _still(self, t):
-        """IMU still detection, same rule as compensate.load_imu (causal)."""
+        """IMU still detection, same rule as fixed-lag compensation (causal)."""
         C, np = self.C, self.np
         with self.lock:
             imu = self.imu
@@ -140,7 +115,7 @@ class LiveDoppler:
         if rot is not None:                           # turn into gravity-levelled axes
             U = (rot * self.R_ir).apply(U) if len(U) else U
 
-        # sparse frame: borrow the previous frame's points (same rule as compensate.py)
+        # sparse frame: borrow the previous frame's points (same rule as ego_motion.py)
         Uf, df, wf = U, d, w
         if (len(d) < C.POOL_MIN_PTS and self.prev is not None
                 and t - self.prev[0] <= C.POOL_MAX_DT_S):
@@ -198,54 +173,3 @@ def handle_api(path, live):
     if live is None:
         return dict(status='disabled (--no-live-doppler)', dropped=0, entries=[])
     return live.since(since)
-
-
-PANEL_HTML = r'''
-<h2 style="margin:22px 0 4px;font-size:20px">Live algorithm · top-down X / Y</h2>
-<p style="margin:0 0 10px"><span id="dopStatus">Waiting...</span></p>
-<div class="plots"><div class="panel" style="grid-column:1/-1;max-width:760px;justify-self:center;width:100%">
-<h3>Ego-compensated points · last 0.5 s</h3><canvas id="algXY" width="700" height="560"></canvas></div></div>
-<footer style="margin-top:8px">Same view as the top-down plot above, after removing the radar's own motion.
-Grey = static (within ±<span id="dopThr">—</span> m/s). Blue/red = really moving toward/away, bigger dot = faster.
-Older frames fade out.</footer>
-'''
-
-PANEL_JS = r'''<script>
-(function(){
-const AMIN=-5,AMAX=5,BMIN=0,BMAX=8,KEEP=0.5,SRC={still:'still (IMU)',radar:'radar fit',held:'held last fit',none:'none',off:'off'};
-let seq=0, buf=[];
-function col(v,a){v=Math.max(-3,Math.min(3,v));let r,g,b;
- if(v<0){let t=(v+3)/3;r=60+180*t;g=141+100*t;b=255-15*t;}else{let t=v/3;r=240-4*t;g=241-131*t;b=240-143*t;}
- return `rgba(${r|0},${g|0},${b|0},${a})`;}
-function draw(){const c=document.getElementById('algXY'),ctx=c.getContext('2d'),w=c.width,h=c.height,L=60,R=18,T=20,B=44;
- const px=x=>L+(x-AMIN)/(AMAX-AMIN)*(w-L-R), py=y=>h-B-(y-BMIN)/(BMAX-BMIN)*(h-T-B);
- ctx.fillStyle='#19232e';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#3c4a57';ctx.font='12px system-ui';ctx.fillStyle='#c5d0dd';
- for(let i=0;i<=5;i++){let a=AMIN+i*(AMAX-AMIN)/5,b=BMIN+i*(BMAX-BMIN)/5;ctx.beginPath();ctx.moveTo(px(a),T);ctx.lineTo(px(a),h-B);
-  ctx.moveTo(L,py(b));ctx.lineTo(w-R,py(b));ctx.stroke();ctx.fillText(a.toFixed(1),px(a)-12,h-B+18);ctx.fillText(b.toFixed(1),14,py(b)+4);}
- ctx.fillText('X (m)',w/2-14,h-8);ctx.fillText('Forward Y (m)',8,13);
- ctx.fillStyle='#f0f3f5';ctx.beginPath();ctx.moveTo(px(0),py(0)-8);ctx.lineTo(px(0)-7,py(0)+1);ctx.lineTo(px(0)+7,py(0)+1);ctx.fill();
- if(!buf.length)return;const now=buf[buf.length-1].t;
- for(const e of buf){const age=now-e.t;if(age>KEEP)continue;const a=1-0.8*age/KEEP;
-  for(const [x,y,d,st] of e.comp){if(x<AMIN||x>AMAX||y<BMIN||y>BMAX)continue;
-   ctx.fillStyle=st?`rgba(127,138,149,${0.55*a})`:col(d,a);ctx.beginPath();
-   ctx.arc(px(x),py(y),st?2.2:3+Math.min(3,Math.abs(d)*1.5),0,2*Math.PI);ctx.fill();}}}
-async function poll(){try{
- const r=await fetch('/api/doppler?since='+seq,{cache:'no-store'});const d=await r.json();
- if(d.entries.length){seq=d.entries[d.entries.length-1].seq;buf=buf.concat(d.entries);
-  const now=buf[buf.length-1].t;buf=buf.filter(e=>e.t>now-KEEP-0.2);}
- if(d.static_thr)document.getElementById('dopThr').textContent=d.static_thr.toFixed(2);
- const e=buf[buf.length-1];let txt='Algorithm: '+d.status;
- if(e&&e.v){const m=e.comp.filter(p=>!p[3]).length;
-  txt+=` · radar speed ${Math.hypot(e.v[0],e.v[1]).toFixed(2)} m/s from ${SRC[e.src]||e.src} · moving points ${m}/${e.comp.length} · fit ${e.ms} ms`;}
- if(d.dropped)txt+=` · skipped ${d.dropped} frames (fit too slow)`;
- document.getElementById('dopStatus').textContent=txt;draw();
-}catch(err){document.getElementById('dopStatus').textContent='Display error: '+err.message;}}
-draw();poll();setInterval(poll,200);
-})();
-</script>'''
-
-
-def add_to_html(html):
-    """Insert the two Doppler graphs at the end of the dashboard page."""
-    return html.replace('</main>', PANEL_HTML + '</main>', 1).replace(
-        '</body>', PANEL_JS + '</body>', 1)

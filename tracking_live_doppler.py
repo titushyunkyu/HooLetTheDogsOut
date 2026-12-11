@@ -8,7 +8,6 @@ alert_triggered rising edge when the haptic driver has been wired and tested.
 import csv
 import math
 import queue
-import sys
 import threading
 import time
 from collections import deque
@@ -24,7 +23,6 @@ from postcomp_filter import extract_movers
 from offline_window_compensation import OfflineWindowCompensator
 from alert_logic import AlertDecisionEngine, AlertSettings
 
-add_to_html = original.add_to_html
 handle_api = original.handle_api
 
 
@@ -360,18 +358,9 @@ class TrackingLiveDoppler(original.LiveDoppler):
                 self._publish(decision)
 
     def _run_without_recording(self, stop):
-        """Run the SAME causal LiveDoppler.process() with no filesystem writes.
-
-        The teammate-owned live_doppler.py writes live_ego.csv unconditionally.
-        Instead of modifying their algorithm or creating a temporary directory,
-        initialize its existing compensation dependencies here and invoke the
-        inherited process() directly for each queued frame.
-        """
+        """Process each queued frame without opening recording files."""
         try:
-            path = str(original.HERE / 'test_compensate')
-            if path not in sys.path:
-                sys.path.insert(0, path)
-            import compensate as C
+            import ego_motion as C
             self.np, self.Rot, self.C = np, Rotation, C
             self.R_ir = Rotation.from_matrix(C.R_IMU_FROM_RADAR)
             self.static_thr = max(C.STATIC_MIN,

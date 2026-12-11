@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Offline six-stage replay of the INSTALLED HooLetTheDogsOut tracker.
-
-Creates a self-contained HTML player, no radar / Pi connection / internet needed.
-Uses the same recording reader, v10 fixed-lag compensation cache, v13
-WorldObjectTracker, postcomp_filter and AlertDecisionEngine as TrackingSweep_v1.
-Hungarian presents ACTUAL assigned point indices; Kalman presents the estimated
-state (and a computed pre-update prediction), not fictional filtered point clouds.
-"""
+"""Export a recorded session as a self-contained six-stage pipeline replay."""
 from __future__ import annotations
 
 import argparse
@@ -22,15 +15,12 @@ from scipy.spatial.transform import Rotation
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-SWEEP_PATH = ROOT / 'TrackingSweep_v1'
-if not (SWEEP_PATH / 'sweep_tracking_v13.py').exists():
-    raise SystemExit('Missing TrackingSweep_v1/sweep_tracking_v13.py. Install CampaignSweep v1.1 first.')
-for folder in (str(ROOT), str(SWEEP_PATH)):
-    if folder not in sys.path:
-        sys.path.insert(0, folder)
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-from sweep_campaign_runs import discover, choose  # noqa: E402
-from sweep_tracking_v13 import build_cache, source_signature  # noqa: E402
+from ReplayPipeline_v1.replay_sources import (  # noqa: E402
+    STATIONARY_RADAR_CASES, build_cache, choose, discover, source_signature,
+)
 from object_tracker import (TrackerSettings, WorldObjectTracker,
                             R_IMU_FROM_RADAR)  # noqa: E402
 from postcomp_filter import extract_movers  # noqa: E402
@@ -286,8 +276,8 @@ def main(argv=None):
     ap.add_argument('--variant',choices=['auto','original','redo'],default='auto')
     ap.add_argument('--list',action='store_true',help='List discovered case and run numbers; exit')
     ap.add_argument('--out',type=Path,default=Path('replays'))
-    ap.add_argument('--cache-dir',type=Path,help='Reuse/write existing sweep compensation cache here')
-    ap.add_argument('--cache-file',type=Path,help='Existing matching sweep cache JSON; validates provenance')
+    ap.add_argument('--cache-dir',type=Path,help='Directory for reusable compensation caches')
+    ap.add_argument('--cache-file',type=Path,help='Reuse a compatible compensation cache JSON')
     ap.add_argument('--force-recompute',action='store_true')
     ap.add_argument('--mode',choices=['cached-lag','offline-window','stationary-reference'],default='cached-lag')
     ap.add_argument('--lookahead',type=int,default=2)
@@ -319,7 +309,6 @@ def main(argv=None):
     if a.case is not None and not (1<=a.case<=60):
         ap.error('--case must be 1..60')
     if a.mode=='stationary-reference' and a.case is not None:
-        from sweep_tracking_v13 import STATIONARY_RADAR_CASES
         if a.case not in STATIONARY_RADAR_CASES:
             ap.error('stationary-reference only valid for physically stationary radar cases')
     if a.window < 3 or a.lookahead < 0 or a.lookahead>=a.window:

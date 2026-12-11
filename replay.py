@@ -68,8 +68,7 @@ class LiveReplayTimeline:
 
 
 def radar_frames(session):
-    from dog_radar_point_logger_v2 import decode_frame
-    from replay_object_tracking import packets_from_file
+    from radar_uart import decode_frame, packets_from_file
     from ti_target_decode import parse_ti_target_tlvs
 
     # The frame timestamps include empty clouds. Point timestamps cover packets

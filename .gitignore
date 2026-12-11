@@ -1,4 +1,4 @@
-# Local Python environments and caches
+# Local environments, caches, and editor files
 .venv/
 .venv-*/
 venv/
@@ -9,22 +9,15 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .env
-
-# Local editor and OS files
 .vscode/
 .DS_Store
 Thumbs.db
 
-# New local captures. Shared recordings already tracked in sessions/ stay available.
+# Local captures and generated replay files. Shared recordings are tracked.
 /sessions/
+/replays/
 
-# Generated reports, replay exports and caches
+# Local archives and older generated analysis outputs
+*.zip
 /test_compensate/results/
 /test_compensate/points_moving.csv
-/replays/
-/replays_v*/
-/sweep_campaign_results/
-/capstone_sweep_results/
-
-# Local installer and update archives
-*.zip

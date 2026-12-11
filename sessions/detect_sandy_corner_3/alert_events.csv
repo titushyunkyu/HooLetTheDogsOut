@@ -1,3 +1,0 @@
-host_time_utc,host_monotonic_s,frame_num,event,reason,moving_track_ids
-2026-12-03T17:46:04.336182+00:00,5087.617525,319,ON,Persistent independently-moving track in forward zone,3
-2026-12-03T17:46:07.543500+00:00,5090.814699,377,OFF,No confirmed supported object in forward zone,

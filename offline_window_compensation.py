@@ -1,6 +1,6 @@
-"""Bounded-lookahead adapter for the team's UNMODIFIED offline compensation pipeline.
+"""Bounded-lookahead radar and IMU motion compensation.
 
-This runs compensate.run_pipeline() on an in-memory sliding window instead of
+This runs ego_motion.run_pipeline() on an in-memory sliding window instead of
 reimplementing its RANSAC, MAP, pass-two guided fitting, accelerometer fusion,
 or Gaussian anchor smoothing. A window can contain, e.g., 3 past, one target,
 and 2 future radar frames. Only the target frame is published, with its original
@@ -13,8 +13,6 @@ original offline pipeline, not bit-for-bit equivalent to a full offline run.
 from __future__ import annotations
 
 import math
-import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -22,16 +20,12 @@ from scipy.spatial.transform import Rotation, Slerp
 
 
 def _load_original():
-    root = Path(__file__).resolve().parent
-    path = str(root / 'test_compensate')
-    if path not in sys.path:
-        sys.path.insert(0, path)
-    import compensate as C
+    import ego_motion as C
     return C
 
 
 def build_imu_data(samples, C):
-    """Use the same IMU stillness equations and interpolation as C.load_imu.
+    """Prepare timestamped IMU orientation and stillness for a radar window.
 
     samples: (host_monotonic_s, quat_xyzw, gyro_xyz, accel_xyz).
     Return None if insufficient valid samples exist.

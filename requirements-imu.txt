@@ -1,4 +1,0 @@
-# Adds the BNO085 to the existing radar dashboard requirements
-pyserial>=3.5
-adafruit-blinka
-adafruit-circuitpython-bno08x

@@ -22,8 +22,8 @@ from pathlib import Path
 from contextlib import nullcontext
 
 import serial
-from dog_radar_point_logger_v2 import decode_frame, packets_from_serial, send_configuration
-from radar_live_dashboard import SharedState
+from radar_uart import decode_frame, packets_from_serial, send_configuration
+from radar_state import SharedState
 import tracking_live_doppler as live_doppler
 from ti_target_decode import parse_ti_target_tlvs
 import tracking_panel
