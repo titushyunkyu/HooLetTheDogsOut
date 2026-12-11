@@ -15,11 +15,11 @@ import tempfile
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
-from offline_window_compensation import OfflineWindowCompensator
-from radar_uart import HEADER, decode_frame, packets_from_file
+from src.offline_window_compensation import OfflineWindowCompensator
+from src.radar_uart import HEADER, decode_frame, packets_from_file
 
 
-ROOT = Path(__file__).resolve().parent.parent
+SOURCE_DIR = Path(__file__).resolve().parent.parent
 CACHE_FORMAT = 'pipeline_compensation_cache'
 PAT = re.compile(r'^C(?P<case>\d{1,2})R(?P<run>\d{1,2})(?:_|$)', re.I)
 REDO = re.compile(r'(?:^|_)REDO(?P<revision>\d+)(?:_|$)', re.I)
@@ -203,7 +203,7 @@ def json_atomic(path: Path, content: dict):
 
 def source_signature(folder: Path, mode, lookahead, window, max_frames):
     files = [folder / 'points.csv', folder / 'frames.csv', folder / 'frames.bin', folder / 'imu.csv',
-             Path(__file__), ROOT / 'offline_window_compensation.py', ROOT / 'ego_motion.py']
+             Path(__file__), SOURCE_DIR / 'offline_window_compensation.py', SOURCE_DIR / 'ego_motion.py']
     signatures = []
     for p in files:
         if p.exists():

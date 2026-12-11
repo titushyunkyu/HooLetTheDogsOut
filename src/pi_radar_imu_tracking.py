@@ -3,6 +3,7 @@ import argparse
 import math
 import csv
 import json
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -11,14 +12,17 @@ from pathlib import Path
 from contextlib import nullcontext
 
 import serial
-from radar_uart import decode_frame, packets_from_serial, send_configuration
-from radar_state import SharedState
-import tracking_live_doppler as live_doppler
-from ti_target_decode import parse_ti_target_tlvs
-import tracking_panel
-import pipeline_diagnostic_panel
-from alert_logic import AlertSettings
-from object_tracker import TrackerSettings
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src import tracking_live_doppler as live_doppler
+from src.alert_logic import AlertSettings
+from src.dashboard import pipeline_diagnostic_panel, tracking_panel
+from src.dashboard.radar_state import SharedState
+from src.object_tracker import TrackerSettings
+from src.radar_uart import decode_frame, packets_from_serial, send_configuration
+from src.ti_target_decode import parse_ti_target_tlvs
 
 LIVE = None
 

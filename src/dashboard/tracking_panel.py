@@ -6,7 +6,7 @@ After: ONLY points matched to fresh confirmed tracks, after compensation,
 Visible range: 0–10 m. The range guides use the active alert settings.
 """
 
-from dashboard_rendering import embed_dashboard_assets
+from .dashboard_rendering import embed_dashboard_assets
 
 
 LIVE_HTML = r'''<!doctype html>

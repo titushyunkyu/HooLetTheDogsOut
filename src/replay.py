@@ -5,16 +5,18 @@ import csv
 import heapq
 import json
 import math
+import sys
 import tempfile
 import threading
 import time
 from itertools import chain
 from pathlib import Path
 
-from dashboard_rendering import open_dashboard
+ROOT = Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
 
-
-ROOT = Path(__file__).resolve().parent
+from src.dashboard.dashboard_rendering import open_dashboard
 
 
 class LiveReplayTimeline:
@@ -68,8 +70,8 @@ class LiveReplayTimeline:
 
 
 def radar_frames(session):
-    from radar_uart import decode_frame, packets_from_file
-    from ti_target_decode import parse_ti_target_tlvs
+    from src.radar_uart import decode_frame, packets_from_file
+    from src.ti_target_decode import parse_ti_target_tlvs
 
     # frames.csv has empty frames. points.csv can fill in the end
     timestamps = {}
@@ -136,7 +138,7 @@ def tracking_args(recorded, app):
 
 
 def play_live(session, speed, recorded):
-    import pi_radar_imu_tracking as app
+    from src import pi_radar_imu_tracking as app
 
     radar = radar_frames(session)
     first_radar = next(radar, None)
@@ -241,7 +243,7 @@ def main(argv=None):
         recorded = json.loads(metadata.read_text(encoding='utf-8')) if metadata.is_file() else {}
         if args.view == 'live':
             return play_live(session, args.speed, recorded)
-        from replay_pipeline.export import main as play_pipeline
+        from src.replay_pipeline.export import main as play_pipeline
 
         out = ROOT / 'replays'
         options = ['--folder', str(session), '--out', str(out),

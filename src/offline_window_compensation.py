@@ -9,7 +9,7 @@ from scipy.spatial.transform import Rotation, Slerp
 
 
 def _load_original():
-    import ego_motion as C
+    from src import ego_motion as C
     return C
 
 

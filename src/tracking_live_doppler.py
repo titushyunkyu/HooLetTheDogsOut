@@ -11,11 +11,11 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
-import live_doppler as original
-from object_tracker import WorldObjectTracker
-from postcomp_filter import extract_movers
-from offline_window_compensation import OfflineWindowCompensator
-from alert_logic import AlertDecisionEngine, AlertSettings
+from src import live_doppler as original
+from src.object_tracker import WorldObjectTracker
+from src.postcomp_filter import extract_movers
+from src.offline_window_compensation import OfflineWindowCompensator
+from src.alert_logic import AlertDecisionEngine, AlertSettings
 
 handle_api = original.handle_api
 
@@ -323,7 +323,7 @@ class TrackingLiveDoppler(original.LiveDoppler):
     def _run_without_recording(self, stop):
         """Process each queued frame without opening recording files."""
         try:
-            import ego_motion as C
+            from src import ego_motion as C
             self.np, self.Rot, self.C = np, Rotation, C
             self.R_ir = Rotation.from_matrix(C.R_IMU_FROM_RADAR)
             self.static_thr = max(C.STATIC_MIN,

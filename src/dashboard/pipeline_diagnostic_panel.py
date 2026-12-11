@@ -1,6 +1,6 @@
 """Show all live pipeline stages for the same radar frame at /debug."""
 
-from dashboard_rendering import embed_dashboard_assets
+from .dashboard_rendering import embed_dashboard_assets
 
 
 HTML = embed_dashboard_assets(r'''<!doctype html><html lang="en"><head><meta charset="utf-8">

@@ -39,7 +39,7 @@ class LiveDoppler:
         try:
             import numpy as np
             from scipy.spatial.transform import Rotation
-            import ego_motion as C
+            from src import ego_motion as C
             self.np, self.Rot, self.C = np, Rotation, C
             self.R_ir = Rotation.from_matrix(C.R_IMU_FROM_RADAR)
             self.static_thr = max(C.STATIC_MIN, C.STATIC_K * math.hypot(C.SIGMA_D, C.MODEL_SIGMA))

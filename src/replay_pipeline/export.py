@@ -13,19 +13,18 @@ import sys
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
-if str(ROOT) not in sys.path:
+ROOT = Path(__file__).resolve().parents[2]
+if not __package__:
     sys.path.insert(0, str(ROOT))
 
-from replay_pipeline.sources import (  # noqa: E402
+from src.replay_pipeline.sources import (  # noqa: E402
     STATIONARY_RADAR_CASES, build_cache, choose, discover, read_imu, source_signature,
 )
-from object_tracker import (TrackerSettings, WorldObjectTracker,
-                            R_IMU_FROM_RADAR)  # noqa: E402
-from postcomp_filter import extract_movers  # noqa: E402
-from alert_logic import AlertSettings, AlertDecisionEngine  # noqa: E402
-from dashboard_rendering import embed_dashboard_assets, open_dashboard  # noqa: E402
+from src.object_tracker import (TrackerSettings, WorldObjectTracker,
+                                R_IMU_FROM_RADAR)  # noqa: E402
+from src.postcomp_filter import extract_movers  # noqa: E402
+from src.alert_logic import AlertSettings, AlertDecisionEngine  # noqa: E402
+from src.dashboard.dashboard_rendering import embed_dashboard_assets, open_dashboard  # noqa: E402
 
 
 def finite(value, places=3):
@@ -334,7 +333,7 @@ def main(argv=None):
         payload={'meta':meta,'frames':frames}
         if a.speed != 1.0:
             meta['playback_speed'] = a.speed
-        template=(HERE/'player.html').read_text(encoding='utf-8')
+        template=(ROOT/'src'/'dashboard'/'player.html').read_text(encoding='utf-8')
         html=embed_dashboard_assets(template,payload)
         a.out.mkdir(parents=True,exist_ok=True)
         name=f'{folder.name}_config_{a.config_id if a.config_id is not None else "baseline"}.html'
