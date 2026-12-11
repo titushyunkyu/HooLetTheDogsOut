@@ -1,6 +1,6 @@
 # HooLetTheDogsOut
 
-This University of Virginia ECE capstone prototype uses a TI AWR6843AOPEVM radar, Raspberry Pi 5, and BNO085 IMU to track independently moving objects ahead of a dog walker. It compensates for the walker’s motion, clusters radar returns, and tracks objects with a Kalman filter. The dashboard shows when the software would issue a warning.
+This project uses a TI AWR6843AOPEVM radar, Raspberry Pi 5, and BNO085 IMU to track independently moving objects ahead of a dog walker. It compensates for the walker’s motion, clusters radar returns, and tracks objects with a Kalman filter. The dashboard shows when the software would issue a warning.
 
 ## Repository structure
 
