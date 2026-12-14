@@ -2,6 +2,8 @@
 
 This project uses a TI AWR6843AOPEVM radar, Raspberry Pi 5, and BNO085 IMU to track independently moving objects ahead of a dog walker. It compensates for the walker’s motion, clusters radar returns, and tracks objects with a Kalman filter. The dashboard shows when the software would issue a warning.
 
+[Watch the 3-minute demo](https://drive.google.com/file/d/1ax74LwS5ZPtJeNagrsImQw4sVAzil5lf/view?usp=sharing)
+
 ## Repository structure
 
 - `src/pi_radar_imu_tracking.py` runs live capture and tracking on the Pi. `src/radar_uart.py` sends the radar config and decodes incoming packets.
